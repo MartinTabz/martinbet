@@ -1,0 +1,31 @@
+# MartinBet game server on the Hostinger VPS, behind the existing Traefik (n8n stack).
+# On the server: /docker/martinbet (git clone) with secrets in /docker/martinbet/.env.game
+name: martinbet
+
+services:
+  game:
+    build:
+      context: ..
+      dockerfile: apps/game/Dockerfile
+    image: martinbet-game:latest
+    restart: unless-stopped
+    env_file: ../.env.game
+    environment:
+      PORT: '4000'
+      ALLOWED_ORIGINS: https://martinbet.lol,https://www.martinbet.lol
+    mem_limit: 256m
+    stop_grace_period: 15s
+    networks: [traefik]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=n8n_default
+      - traefik.http.routers.martinbet-game.rule=Host(`game.martinbet.lol`)
+      - traefik.http.routers.martinbet-game.entrypoints=websecure
+      - traefik.http.routers.martinbet-game.tls=true
+      - traefik.http.routers.martinbet-game.tls.certresolver=mytlschallenge
+      - traefik.http.services.martinbet-game.loadbalancer.server.port=4000
+
+networks:
+  traefik:
+    name: n8n_default
+    external: true

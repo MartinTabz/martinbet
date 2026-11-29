@@ -1,0 +1,159 @@
+import type { Color } from './constants';
+
+export type UserRole = 'player' | 'admin';
+export type UserStatus = 'pending' | 'active' | 'banned';
+
+/**
+ * waiting  – nobody has bet yet, the wheel is idle
+ * betting  – countdown is running
+ * locked   – bets closed, waiting for the drand beacon
+ * rolling  – result known, wheel is spinning
+ * finished – result shown, payouts done
+ */
+export type RoundPhase = 'waiting' | 'betting' | 'locked' | 'rolling' | 'finished';
+
+export interface PublicUser {
+  id: string;
+  name: string;
+  avatar: string | null;
+}
+
+export interface BetView {
+  id: number;
+  roundId: number;
+  user: PublicUser;
+  color: Color;
+  amount: number;
+}
+
+export interface RollInfo {
+  number: number;
+  color: Color;
+  offset: number;
+  /** Server time (ms) when the animation starts. */
+  startAt: number;
+  duration: number;
+}
+
+export interface RoundView {
+  id: number;
+  phase: RoundPhase;
+  seedHash: string;
+  drandRound: number | null;
+  bettingEndsAt: number | null;
+  bets: BetView[];
+  roll: RollInfo | null;
+}
+
+export interface HistoryItem {
+  id: number;
+  number: number;
+  color: Color;
+}
+
+export interface FinishedRound extends HistoryItem {
+  serverSeed: string;
+  seedHash: string;
+  drandRound: number;
+  drandRandomness: string;
+  chainId: number;
+  chainIndex: number;
+  finishedAt: string;
+}
+
+export interface Me {
+  id: string;
+  name: string;
+  avatar: string | null;
+  role: UserRole;
+  status: UserStatus;
+  balance: number;
+}
+
+export interface GameState {
+  round: RoundView;
+  history: HistoryItem[];
+  online: number;
+  serverTime: number;
+  me: Me;
+}
+
+export interface LedgerItem {
+  id: number;
+  delta: number;
+  balanceAfter: number;
+  reason: 'deposit' | 'bet' | 'payout' | 'refund' | 'admin';
+  ref: string | null;
+  createdAt: string;
+}
+
+export interface MyStats {
+  bets: number;
+  wagered: number;
+  won: number;
+  biggestWin: number;
+  deposited: number;
+}
+
+export interface DepositLimit {
+  remaining: number;
+  /** When more of the limit frees up (ISO), null when the full limit is available. */
+  nextAt: string | null;
+}
+
+export interface FairRound extends FinishedRound {
+  bets: { user: string; color: Color; amount: number; payout: number }[];
+}
+
+export interface ChainInfo {
+  id: number;
+  length: number;
+  used: number;
+  terminalHash: string;
+  createdAt: string;
+}
+
+export interface AdminUser {
+  id: string;
+  name: string;
+  avatar: string | null;
+  discordId: string | null;
+  role: UserRole;
+  status: UserStatus;
+  balance: number;
+  createdAt: string;
+  online: boolean;
+}
+
+export type Ack<T> = { ok: true; data: T } | { ok: false; error: string };
+export type AckFn<T> = (res: Ack<T>) => void;
+
+export interface ServerToClient {
+  state: (s: GameState) => void;
+  'round:new': (r: RoundView) => void;
+  'round:betting': (r: { id: number; bettingEndsAt: number; drandRound: number }) => void;
+  'round:waiting': (r: { id: number }) => void;
+  'round:locked': (r: { id: number }) => void;
+  'round:bet': (b: BetView) => void;
+  'round:rolling': (r: { id: number; roll: RollInfo }) => void;
+  'round:finished': (r: { round: FinishedRound; winners: { userId: string; payout: number }[] }) => void;
+  balance: (balance: number) => void;
+  online: (n: number) => void;
+  notice: (msg: string) => void;
+}
+
+export interface ClientToServer {
+  time: (cb: (serverTime: number) => void) => void;
+  bet: (p: { color: Color; amount: number }, cb: AckFn<{ balance: number }>) => void;
+  deposit: (p: { amount: number }, cb: AckFn<{ balance: number; limit: DepositLimit }>) => void;
+  'deposit:limit': (cb: AckFn<DepositLimit>) => void;
+  ledger: (p: { before?: number }, cb: AckFn<LedgerItem[]>) => void;
+  stats: (cb: AckFn<MyStats>) => void;
+  'fair:round': (p: { id: number }, cb: AckFn<FairRound>) => void;
+  'fair:chains': (cb: AckFn<ChainInfo[]>) => void;
+  'admin:users': (cb: AckFn<AdminUser[]>) => void;
+  'admin:update': (
+    p: { userId: string; status?: UserStatus; role?: UserRole; grant?: number },
+    cb: AckFn<AdminUser>,
+  ) => void;
+}

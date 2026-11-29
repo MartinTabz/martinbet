@@ -1,0 +1,25 @@
+{
+  "name": "@martinbet/game",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/index.ts",
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/index.js --banner:js=\"import{createRequire}from'module';const require=createRequire(import.meta.url);\"",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@martinbet/shared": "workspace:*",
+    "jose": "^6.2.18",
+    "postgres": "^4.1.1",
+    "socket.io": "^4.8.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "esbuild": "^0.27.0",
+    "tsx": "^4.23.15",
+    "typescript": "5.9.3"
+  }
+}
