@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import type { FinishedRound, HistoryItem, Me, RoundView } from '@martinbet/shared';
+import type { ChatMessage, FinishedRound, HistoryItem, Me, RoundView } from '@martinbet/shared';
 
 export type ConnStatus = 'connecting' | 'online' | 'offline';
 
@@ -21,6 +21,7 @@ interface GameStore {
   history: HistoryItem[];
   online: number;
   lastFinished: FinishedRound | null;
+  chat: ChatMessage[];
   toasts: Toast[];
   pushToast: (t: Omit<Toast, 'id'>) => void;
   dropToast: (id: number) => void;
@@ -37,6 +38,7 @@ export const useGame = create<GameStore>((set) => ({
   history: [],
   online: 0,
   lastFinished: null,
+  chat: [],
   toasts: [],
   pushToast: (t) => {
     const id = ++toastId;

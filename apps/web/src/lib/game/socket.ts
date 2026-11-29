@@ -4,6 +4,7 @@ import { io, type Socket } from 'socket.io-client';
 import { martins, type Ack, type ClientToServer, type ServerToClient } from '@martinbet/shared';
 import { createClient } from '@/lib/supabase/client';
 import { useGame } from './store';
+import { play } from '@/lib/sound';
 
 export type GameSocket = Socket<ServerToClient, ClientToServer>;
 
@@ -70,8 +71,13 @@ export function getSocket(): GameSocket {
       round: st.round,
       history: st.history,
       online: st.online,
+      chat: st.chat ?? [],
     }),
   );
+  s.on('chat:message', (m) => {
+    set((st) => (st.chat.some((x) => x.id === m.id) ? {} : { chat: [...st.chat, m].slice(-100) }));
+    if (m.user.id !== get().me?.id) play('chat');
+  });
   s.on('round:new', (r) => set({ round: r }));
   s.on('round:betting', (r) =>
     set((st) => (st.round?.id === r.id ? { round: { ...st.round, phase: 'betting', bettingEndsAt: r.bettingEndsAt, drandRound: r.drandRound } } : {})),
@@ -81,7 +87,18 @@ export function getSocket(): GameSocket {
   );
   s.on('round:locked', (r) => set((st) => (st.round?.id === r.id ? { round: { ...st.round, phase: 'locked' } } : {})));
   s.on('round:bet', (b) =>
-    set((st) => (st.round?.id === b.roundId ? { round: { ...st.round, bets: [...st.round.bets, b] } } : {})),
+    set((st) => {
+      if (st.round?.id !== b.roundId) return {};
+      const bets = st.round.bets;
+      if (b.user.id === st.me?.id) {
+        // Replace our optimistic row (negative id) with the confirmed one.
+        const i = bets.findIndex((x) => x.id < 0 && x.color === b.color && x.amount === b.amount);
+        if (i >= 0) return { round: { ...st.round, bets: bets.map((x, j) => (j === i ? b : x)) } };
+      } else {
+        play('betOther', { rate: 1.05 + Math.random() * 0.15 });
+      }
+      return { round: { ...st.round, bets: [...bets, b] } };
+    }),
   );
   s.on('round:rolling', (r) =>
     set((st) => (st.round?.id === r.id ? { round: { ...st.round, phase: 'rolling', roll: r.roll } } : {})),
@@ -93,7 +110,12 @@ export function getSocket(): GameSocket {
       round: st.round?.id === round.id ? { ...st.round, phase: 'finished' } : st.round,
     }));
     const mine = winners.find((w) => w.userId === get().me?.id);
-    if (mine) get().pushToast({ kind: 'win', text: `Vyhrál jsi ${martins(mine.payout)}!` });
+    const played = get().round?.bets.some((b) => b.user.id === get().me?.id);
+    if (!mine && played) play('lose');
+    if (mine) {
+      get().pushToast({ kind: 'win', text: `Vyhrál jsi ${martins(mine.payout)}!` });
+      play(round.color === 'green' ? 'bigwin' : 'win');
+    }
   });
   s.on('balance', (balance) => set({ balance }));
   s.on('online', (online) => set({ online }));

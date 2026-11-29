@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { Check, Lock, Loader2, ShieldAlert } from 'lucide-react';
 import { DEPOSIT_LIMIT_PER_HOUR, DEPOSIT_PRESETS, MIN_BET, martins, parseMartin, type DepositLimit } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
+import { play } from '@/lib/sound';
 import { useGame } from '@/lib/game/store';
 import { Amount, Coin } from '@/components/ui/Coin';
 import { Logo } from '@/components/ui/Logo';
@@ -32,6 +33,7 @@ export function Deposit() {
     if (!valid || amount === null) return;
     setStep('processing');
     setError(null);
+    play('card');
     // A little suspense, like a real gateway.
     await new Promise((r) => setTimeout(r, 1400));
     try {
@@ -39,6 +41,7 @@ export function Deposit() {
       useGame.setState({ balance: res.balance });
       setLimit(res.limit);
       setStep('done');
+      play('deposit');
     } catch (e) {
       setError((e as Error).message);
       setStep('pay');
@@ -57,7 +60,10 @@ export function Deposit() {
               {DEPOSIT_PRESETS.map((c) => (
                 <button
                   key={c}
-                  onClick={() => setInput(String(c / 100))}
+                  onClick={() => {
+                    setInput(String(c / 100));
+                    play('click');
+                  }}
                   className={clsx(
                     'rounded-lg border px-3 py-3 text-sm font-bold transition',
                     amount === c ? 'border-gold/60 bg-gold/10 text-gold-hi' : 'border-line bg-raised hover:border-black-hi',
@@ -82,7 +88,7 @@ export function Deposit() {
             {amount !== null && amount > remaining && (
               <p className="mt-2 text-sm font-semibold text-red-hi">Tuto hodinu můžeš vložit ještě nejvýš {martins(remaining)}.</p>
             )}
-            <button onClick={() => setStep('pay')} disabled={!valid} className="btn-gold mt-5 h-12 w-full rounded-lg">
+            <button onClick={() => { play('ui'); setStep('pay'); }} disabled={!valid} className="btn-gold mt-5 h-12 w-full rounded-lg">
               Pokračovat k platbě
             </button>
           </>

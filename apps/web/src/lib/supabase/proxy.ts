@@ -4,6 +4,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 const PUBLIC_PATHS = ['/login', '/auth'];
 
 export async function updateSession(request: NextRequest) {
+  if (process.env.NODE_ENV === 'development' && request.nextUrl.pathname.startsWith('/dev-preview')) {
+    return NextResponse.next({ request });
+  }
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(

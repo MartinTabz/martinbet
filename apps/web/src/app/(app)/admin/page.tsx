@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getProfile } from '@/lib/supabase/server';
 import { Admin } from './Admin';
+import { Allowlist } from './Allowlist';
 
 export const metadata: Metadata = { title: 'Admin' };
 
@@ -15,6 +16,7 @@ export default async function AdminPage() {
         <p className="mt-1 text-sm text-muted">Schvalování kámošů a správa Martinů.</p>
       </div>
       <Admin selfId={profile.id} />
+      <Allowlist />
     </div>
   );
 }

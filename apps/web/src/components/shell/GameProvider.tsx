@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import clsx from 'clsx';
 import { Trophy, Info, AlertTriangle, X } from 'lucide-react';
 import { getSocket } from '@/lib/game/socket';
 import { useGame } from '@/lib/game/store';
+import { initSound, play } from '@/lib/sound';
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
+    initSound();
     const s = getSocket();
     if (!s.connected) s.connect();
   }, []);
@@ -22,6 +24,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 function Toasts() {
   const toasts = useGame((s) => s.toasts);
   const drop = useGame((s) => s.dropToast);
+  const lastId = useRef(0);
+  useEffect(() => {
+    const t = toasts.at(-1);
+    if (!t || t.id <= lastId.current) return;
+    lastId.current = t.id;
+    if (t.kind === 'error') play('error');
+    else if (t.kind === 'info') play('ui');
+  }, [toasts]);
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 sm:items-end sm:pr-6">
       {toasts.map((t) => (
