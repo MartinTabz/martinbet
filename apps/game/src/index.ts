@@ -8,6 +8,7 @@ import { BetError, Roulette } from './roulette';
 import * as wallet from './wallet';
 import { recentChat, sendChat } from './chat';
 import * as mines from './mines';
+import * as bj from './blackjack';
 
 interface SocketData {
   me: Me;
@@ -136,6 +137,23 @@ io.on('connection', (socket: Sock) => {
   );
   socket.on('mines:verify', (p, cb) => handle(cb, () => mines.verify(p?.id)));
 
+  socket.on('bj:state', (cb) => handle(cb, async () => bj.state(me.id)));
+  socket.on('bj:start', (p, cb) =>
+    handle(cb, async () => {
+      const res = await bj.start(me.id, p ?? {});
+      if (typeof res.balance === 'number') pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('bj:action', (p, cb) =>
+    handle(cb, async () => {
+      const res = await bj.action(me.id, p?.action);
+      if (typeof res.balance === 'number') pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('bj:verify', (p, cb) => handle(cb, () => bj.verify(p?.id)));
+
   socket.on('chat:send', (p, cb) =>
     handle(cb, async () => {
       const msg = await sendChat(publicUser(me), p?.body);
@@ -211,6 +229,7 @@ io.on('connection', (socket: Sock) => {
 async function main() {
   await sql`select 1`;
   await mines.restore();
+  await bj.restore();
   await roulette.start();
   httpServer.listen(env.PORT, () => console.log(`[game] listening on :${env.PORT}`));
 }

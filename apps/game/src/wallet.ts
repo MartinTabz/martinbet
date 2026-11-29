@@ -66,6 +66,8 @@ export async function stats(userId: string): Promise<MyStats> {
       select amount, payout from public.roulette_bets where user_id = ${userId} and payout is not null
       union all
       select bet, payout from public.mines_games where user_id = ${userId} and status <> 'active'
+      union all
+      select total_bet, payout from public.blackjack_games where user_id = ${userId} and status = 'finished'
     )
     select count(*)::bigint as bets, coalesce(sum(amount), 0)::bigint as wagered,
            coalesce(sum(payout), 0)::bigint as won, coalesce(max(payout), 0)::bigint as biggest

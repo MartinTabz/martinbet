@@ -78,3 +78,23 @@ describe('mines', () => {
     for (const c of counts) expect(Math.abs(c - exp)).toBeLessThan(exp * 0.2);
   });
 });
+
+import { cardSequence, handValue, cardFromIndex, isBlackjack } from './blackjack';
+describe('blackjack', () => {
+  const c = (rank: number) => ({ rank, suit: 's' as const });
+  it('hand values', () => {
+    expect(handValue([c(1), c(13)])).toEqual({ total: 21, soft: true });
+    expect(isBlackjack([c(1), c(12)])).toBe(true);
+    expect(handValue([c(1), c(1), c(9)])).toEqual({ total: 21, soft: true });
+    expect(handValue([c(1), c(6), c(10)])).toEqual({ total: 17, soft: false });
+    expect(handValue([c(10), c(9), c(5)]).total).toBe(24);
+  });
+  it('card sequence uniform-ish and deterministic', async () => {
+    const a = await cardSequence('s', 'c', 5200);
+    expect(a).toEqual(await cardSequence('s', 'c', 5200));
+    const counts = new Array(52).fill(0);
+    for (const i of a) counts[i]++;
+    for (const n of counts) expect(Math.abs(n - 100)).toBeLessThan(45);
+    expect(cardFromIndex(51)).toEqual({ rank: 13, suit: 'c' });
+  });
+});

@@ -1,5 +1,6 @@
 import type { Color } from './constants';
 import type { MinesGame, MinesState, MinesVerify } from './mines';
+import type { BjAction, BjResponse, BjState, BjVerify } from './blackjack';
 
 export type UserRole = 'player' | 'admin';
 export type UserStatus = 'pending' | 'active' | 'banned';
@@ -180,6 +181,10 @@ export interface ClientToServer {
   'mines:reveal': (p: { tile: number }, cb: AckFn<{ game: MinesGame; balance?: number; nextSeedHash?: string }>) => void;
   'mines:cashout': (cb: AckFn<{ game: MinesGame; balance: number; nextSeedHash: string }>) => void;
   'mines:verify': (p: { id: number }, cb: AckFn<MinesVerify>) => void;
+  'bj:state': (cb: AckFn<BjState>) => void;
+  'bj:start': (p: { bet: number; clientSeed: string }, cb: AckFn<BjResponse>) => void;
+  'bj:action': (p: { action: BjAction }, cb: AckFn<BjResponse>) => void;
+  'bj:verify': (p: { id: number }, cb: AckFn<BjVerify>) => void;
   'admin:allowlist': (cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:add': (p: { discordId: string; role?: UserRole; note?: string }, cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:remove': (p: { discordId: string }, cb: AckFn<AllowlistEntry[]>) => void;
