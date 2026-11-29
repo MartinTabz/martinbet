@@ -10,6 +10,7 @@ import { useGame } from '@/lib/game/store';
 import { DOT } from '@/components/roulette/History';
 import { MinesVerify } from './MinesVerify';
 import { BjVerify } from './BjVerify';
+import { PlinkoVerify } from './PlinkoVerify';
 
 const COLOR_NAME: Record<Color, string> = { red: 'červená', black: 'černá', green: 'zelená' };
 
@@ -54,9 +55,16 @@ export function Fairness() {
 
   const minesId = Number(params.get('mines'));
   const bjId = Number(params.get('blackjack'));
+  const plinkoId = Number(params.get('plinko'));
 
   return (
     <div className="space-y-5">
+      {plinkoId > 0 && (
+        <div className="card p-5 sm:p-6">
+          <h2 className="mb-3 text-lg font-bold">Ověřit hru Plinko</h2>
+          <PlinkoVerify id={plinkoId} />
+        </div>
+      )}
       {bjId > 0 && (
         <div className="card p-5 sm:p-6">
           <h2 className="mb-3 text-lg font-bold">Ověřit hru Blackjack</h2>

@@ -75,6 +75,7 @@ export function Profile() {
             const round = it.ref?.startsWith('roulette:') ? it.ref.slice(9) : null;
             const minesGame = it.ref?.startsWith('mines:') ? it.ref.slice(6) : null;
             const bjGame = it.ref?.startsWith('blackjack:') ? it.ref.slice(10) : null;
+            const plinkoDrop = it.ref?.startsWith('plinko:') ? it.ref.slice(7) : null;
             return (
               <li key={it.id} className="flex items-center gap-3 px-5 py-3 text-sm">
                 <div className="min-w-0 flex-1">
@@ -90,6 +91,11 @@ export function Profile() {
                         Blackjack #{bjGame}
                       </Link>
                     )}
+                    {plinkoDrop && (
+                      <Link href={`/ferovost?plinko=${plinkoDrop}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
+                        Plinko #{plinkoDrop}
+                      </Link>
+                    )}
                     {minesGame && (
                       <Link href={`/ferovost?mines=${minesGame}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
                         Miny #{minesGame}
@@ -99,7 +105,7 @@ export function Profile() {
                   <p className="text-xs text-dim">{new Date(it.createdAt).toLocaleString('cs-CZ')}</p>
                 </div>
                 <span className={clsx('font-bold tabular-nums', it.delta > 0 ? 'text-green-hi' : 'text-fg')}>
-                  {it.delta > 0 ? '+' : '−'}
+                  {it.delta > 0 ? '+' : it.delta < 0 ? '−' : '±'}
                   {formatMartin(Math.abs(it.delta))}
                 </span>
                 <span className="hidden w-28 text-right text-xs tabular-nums text-dim sm:block">{formatMartin(it.balanceAfter)}</span>

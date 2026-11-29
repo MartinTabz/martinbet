@@ -30,7 +30,10 @@ export type SoundName =
   | 'deal'
   | 'cardflip'
   | 'chipstack'
-  | 'blackjack';
+  | 'blackjack'
+  | 'peg'
+  | 'drop'
+  | 'bucket';
 
 const SOUNDS: Record<SoundName, { file: string; volume: number }> = {
   tick: { file: 'tick', volume: 0.35 },
@@ -59,6 +62,9 @@ const SOUNDS: Record<SoundName, { file: string; volume: number }> = {
   cardflip: { file: 'cardflip', volume: 0.45 },
   chipstack: { file: 'chipstack', volume: 0.55 },
   blackjack: { file: 'blackjack', volume: 0.85 },
+  peg: { file: 'peg', volume: 0.22 },
+  drop: { file: 'drop', volume: 0.35 },
+  bucket: { file: 'bucket', volume: 0.5 },
 };
 
 const STORAGE_KEY = 'mb:sound';
