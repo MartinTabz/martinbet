@@ -1,6 +1,7 @@
 import type { Color } from './constants';
 import type { MinesGame, MinesState, MinesVerify } from './mines';
 import type { BjAction, BjResponse, BjState, BjVerify } from './blackjack';
+import type { PlinkoResponse, PlinkoRisk, PlinkoVerify } from './plinko';
 
 export type UserRole = 'player' | 'admin';
 export type UserStatus = 'pending' | 'active' | 'banned';
@@ -185,6 +186,9 @@ export interface ClientToServer {
   'bj:start': (p: { bet: number; clientSeed: string }, cb: AckFn<BjResponse>) => void;
   'bj:action': (p: { action: BjAction }, cb: AckFn<BjResponse>) => void;
   'bj:verify': (p: { id: number }, cb: AckFn<BjVerify>) => void;
+  'plinko:state': (cb: AckFn<{ nextSeedHash: string }>) => void;
+  'plinko:drop': (p: { bet: number; risk: PlinkoRisk; rows: number; clientSeed: string }, cb: AckFn<PlinkoResponse>) => void;
+  'plinko:verify': (p: { id: number }, cb: AckFn<PlinkoVerify>) => void;
   'admin:allowlist': (cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:add': (p: { discordId: string; role?: UserRole; note?: string }, cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:remove': (p: { discordId: string }, cb: AckFn<AllowlistEntry[]>) => void;

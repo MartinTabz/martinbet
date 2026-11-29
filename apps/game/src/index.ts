@@ -9,6 +9,7 @@ import * as wallet from './wallet';
 import { recentChat, sendChat } from './chat';
 import * as mines from './mines';
 import * as bj from './blackjack';
+import * as plinko from './plinko';
 
 interface SocketData {
   me: Me;
@@ -153,6 +154,16 @@ io.on('connection', (socket: Sock) => {
     }),
   );
   socket.on('bj:verify', (p, cb) => handle(cb, () => bj.verify(p?.id)));
+
+  socket.on('plinko:state', (cb) => handle(cb, async () => plinko.state(me.id)));
+  socket.on('plinko:drop', (p, cb) =>
+    handle(cb, async () => {
+      const res = await plinko.drop(me.id, p ?? {});
+      pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('plinko:verify', (p, cb) => handle(cb, () => plinko.verify(p?.id)));
 
   socket.on('chat:send', (p, cb) =>
     handle(cb, async () => {

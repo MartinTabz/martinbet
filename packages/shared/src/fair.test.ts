@@ -98,3 +98,32 @@ describe('blackjack', () => {
     expect(cardFromIndex(51)).toEqual({ rank: 13, suit: 'c' });
   });
 });
+
+import { PLINKO_RISKS, plinkoPath, plinkoTable } from './plinko';
+
+describe('plinko', () => {
+  it('every table pays back about 99 %', () => {
+    const binom = (n: number, k: number) => {
+      let r = 1;
+      for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i;
+      return r;
+    };
+    for (const risk of PLINKO_RISKS)
+      for (let rows = 8; rows <= 16; rows++) {
+        const t = plinkoTable(risk, rows);
+        expect(t).toHaveLength(rows + 1);
+        expect(t).toEqual([...t].reverse());
+        const rtp = t.reduce((s, m, k) => s + binom(rows, k) * m, 0) / 2 ** rows;
+        expect(rtp).toBeGreaterThan(0.985);
+        expect(rtp).toBeLessThan(0.997);
+      }
+  });
+
+  it('path is deterministic and depends on both seeds', async () => {
+    const a = await plinkoPath('server', 'client', 16);
+    expect(a).toHaveLength(16);
+    expect(await plinkoPath('server', 'client', 16)).toEqual(a);
+    expect((await plinkoPath('server', 'client', 8))).toEqual(a.slice(0, 8));
+    expect(await plinkoPath('server', 'other', 16)).not.toEqual(a);
+  });
+});
