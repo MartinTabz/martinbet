@@ -54,3 +54,22 @@ describe('money', () => {
     expect(toInput(1250)).toBe('12,50');
   });
 });
+
+import { minePositions, minesMultiplier, minesPayout } from './mines';
+describe('mines', () => {
+  it('multiplier', () => {
+    expect(minesMultiplier(1, 0)).toBe(1);
+    expect(minesMultiplier(1, 1)).toBeCloseTo((25 / 24) * 0.99);
+    expect(minesMultiplier(24, 1)).toBeCloseTo(25 * 0.99);
+    expect(minesPayout(10000, 3, 2)).toBe(Math.floor(10000 * (25 / 22) * (24 / 21) * 0.99));
+  });
+  it('positions are deterministic, unique and roughly uniform', async () => {
+    const a = await minePositions('s', 'c', 24);
+    expect(a).toEqual(await minePositions('s', 'c', 24));
+    expect(new Set(a).size).toBe(24);
+    const counts = new Array(25).fill(0);
+    for (let i = 0; i < 4000; i++) for (const p of await minePositions('seed' + i, 'c', 3)) counts[p]++;
+    const exp = (4000 * 3) / 25;
+    for (const c of counts) expect(Math.abs(c - exp)).toBeLessThan(exp * 0.2);
+  });
+});

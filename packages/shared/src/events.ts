@@ -1,4 +1,5 @@
 import type { Color } from './constants';
+import type { MinesGame, MinesState, MinesVerify } from './mines';
 
 export type UserRole = 'player' | 'admin';
 export type UserStatus = 'pending' | 'active' | 'banned';
@@ -174,6 +175,11 @@ export interface ClientToServer {
   'fair:chains': (cb: AckFn<ChainInfo[]>) => void;
   'admin:users': (cb: AckFn<AdminUser[]>) => void;
   'chat:send': (p: { body: string }, cb: AckFn<ChatMessage>) => void;
+  'mines:state': (cb: AckFn<MinesState>) => void;
+  'mines:start': (p: { bet: number; mines: number; clientSeed: string }, cb: AckFn<{ game: MinesGame; balance: number }>) => void;
+  'mines:reveal': (p: { tile: number }, cb: AckFn<{ game: MinesGame; balance?: number; nextSeedHash?: string }>) => void;
+  'mines:cashout': (cb: AckFn<{ game: MinesGame; balance: number; nextSeedHash: string }>) => void;
+  'mines:verify': (p: { id: number }, cb: AckFn<MinesVerify>) => void;
   'admin:allowlist': (cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:add': (p: { discordId: string; role?: UserRole; note?: string }, cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:remove': (p: { discordId: string }, cb: AckFn<AllowlistEntry[]>) => void;

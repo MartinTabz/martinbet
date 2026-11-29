@@ -62,9 +62,14 @@ export async function ledger(userId: string, before?: number): Promise<LedgerIte
 
 export async function stats(userId: string): Promise<MyStats> {
   const [b] = await sql<{ bets: number; wagered: number; won: number; biggest: number }[]>`
+    with all_bets as (
+      select amount, payout from public.roulette_bets where user_id = ${userId} and payout is not null
+      union all
+      select bet, payout from public.mines_games where user_id = ${userId} and status <> 'active'
+    )
     select count(*)::bigint as bets, coalesce(sum(amount), 0)::bigint as wagered,
            coalesce(sum(payout), 0)::bigint as won, coalesce(max(payout), 0)::bigint as biggest
-    from public.roulette_bets where user_id = ${userId} and payout is not null`;
+    from all_bets`;
   const [d] = await sql<{ total: number }[]>`
     select coalesce(sum(delta), 0)::bigint as total from public.ledger where user_id = ${userId} and reason = 'deposit'`;
   return { bets: b!.bets, wagered: b!.wagered, won: b!.won, biggestWin: b!.biggest, deposited: d!.total };

@@ -7,6 +7,7 @@ import { loadMe, verifyToken } from './auth';
 import { BetError, Roulette } from './roulette';
 import * as wallet from './wallet';
 import { recentChat, sendChat } from './chat';
+import * as mines from './mines';
 
 interface SocketData {
   me: Me;
@@ -110,6 +111,31 @@ io.on('connection', (socket: Sock) => {
     chat,
   });
 
+  const pushBalance = (balance: number) => io.to(userRoom(me.id)).except(socket.id).emit('balance', balance);
+  socket.on('mines:state', (cb) => handle(cb, async () => mines.state(me.id)));
+  socket.on('mines:start', (p, cb) =>
+    handle(cb, async () => {
+      const res = await mines.start(me.id, p ?? {});
+      pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('mines:reveal', (p, cb) =>
+    handle(cb, async () => {
+      const res = await mines.reveal(me.id, p?.tile);
+      if ('balance' in res && typeof res.balance === 'number') pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('mines:cashout', (cb) =>
+    handle(cb, async () => {
+      const res = await mines.cashout(me.id);
+      pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('mines:verify', (p, cb) => handle(cb, () => mines.verify(p?.id)));
+
   socket.on('chat:send', (p, cb) =>
     handle(cb, async () => {
       const msg = await sendChat(publicUser(me), p?.body);
@@ -184,6 +210,7 @@ io.on('connection', (socket: Sock) => {
 
 async function main() {
   await sql`select 1`;
+  await mines.restore();
   await roulette.start();
   httpServer.listen(env.PORT, () => console.log(`[game] listening on :${env.PORT}`));
 }
