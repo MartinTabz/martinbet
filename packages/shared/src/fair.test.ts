@@ -67,6 +67,11 @@ describe('mines', () => {
     const a = await minePositions('s', 'c', 24);
     expect(a).toEqual(await minePositions('s', 'c', 24));
     expect(new Set(a).size).toBe(24);
+    const b = await minePositions('s', 'c', 63, 64);
+    expect(new Set(b).size).toBe(63);
+    expect(Math.max(...b)).toBeLessThan(64);
+    expect(minesMultiplier(63, 1, 64)).toBeCloseTo(64 * 0.99);
+    expect(minesPayout(10_000_000, 32, 32, 64)).toBe(10_000_000 * 100);
     const counts = new Array(25).fill(0);
     for (let i = 0; i < 4000; i++) for (const p of await minePositions('seed' + i, 'c', 3)) counts[p]++;
     const exp = (4000 * 3) / 25;

@@ -7,9 +7,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   MAX_BET,
   MIN_BET,
-  MINES_MAX,
+  MINES_MAX_PAYOUT,
   MINES_MIN,
-  MINES_TILES,
+  isMinesGrid,
   minePositions,
   minesMultiplier,
   minesPayout,
@@ -24,6 +24,7 @@ interface Game {
   id: number;
   userId: string;
   bet: number;
+  tiles: number;
   mines: number;
   seed: string;
   seedHash: string;
@@ -54,16 +55,17 @@ function nextSeed(userId: string) {
 
 function view(g: Game, end?: { status: 'cashed' | 'busted'; payout: number; hit?: number }): MinesGame {
   const safe = g.revealed.length;
-  const left = MINES_TILES - g.mines - safe;
+  const left = g.tiles - g.mines - safe;
   return {
     id: g.id,
     bet: g.bet,
+    tiles: g.tiles,
     mines: g.mines,
     revealed: [...g.revealed],
     status: end?.status ?? 'active',
-    multiplier: minesMultiplier(g.mines, safe),
-    nextMultiplier: left > 0 ? minesMultiplier(g.mines, safe + 1) : null,
-    payout: end ? end.payout : minesPayout(g.bet, g.mines, safe),
+    multiplier: minesMultiplier(g.mines, safe, g.tiles),
+    nextMultiplier: left > 0 ? minesMultiplier(g.mines, safe + 1, g.tiles) : null,
+    payout: end ? end.payout : minesPayout(g.bet, g.mines, safe, g.tiles),
     seedHash: g.seedHash,
     clientSeed: g.clientSeed,
     ...(end ? { minePositions: [...g.positions].sort((a, b) => a - b), serverSeed: g.seed, hit: end.hit } : {}),
@@ -79,12 +81,14 @@ export function state(userId: string): MinesState {
   return { game: g ? view(g) : null, nextSeedHash: nextSeed(userId).hash };
 }
 
-export async function start(userId: string, p: { bet?: unknown; mines?: unknown; clientSeed?: unknown }) {
+export async function start(userId: string, p: { bet?: unknown; tiles?: unknown; mines?: unknown; clientSeed?: unknown }) {
   const bet = Number(p.bet);
+  const tiles = p.tiles === undefined ? 25 : Number(p.tiles);
   const mines = Number(p.mines);
+  if (!isMinesGrid(tiles)) throw new UserError('Neplatná velikost pole.');
   if (!Number.isSafeInteger(bet) || bet < MIN_BET) throw new UserError('Minimální sázka je 1 Martin.');
   if (bet > MAX_BET) throw new UserError('Maximální sázka je 100 000 Martinů.');
-  if (!Number.isInteger(mines) || mines < MINES_MIN || mines > MINES_MAX) throw new UserError('Počet min musí být 1 až 24.');
+  if (!Number.isInteger(mines) || mines < MINES_MIN || mines > tiles - 1) throw new UserError(`Počet min musí být 1 až ${tiles - 1}.`);
   if (games.has(userId)) throw new UserError('Už máš rozehranou hru.');
   const clientSeed = typeof p.clientSeed === 'string' && /^[\w-]{1,64}$/.test(p.clientSeed) ? p.clientSeed : randomBytes(12).toString('hex');
 
@@ -97,8 +101,8 @@ export async function start(userId: string, p: { bet?: unknown; mines?: unknown;
       where id = ${userId} and status = 'active' and balance >= ${bet}
       returning balance
     ), g as (
-      insert into public.mines_games (user_id, bet, mines, server_seed, server_seed_hash, client_seed)
-      select ${userId}, ${bet}, ${mines}, ${seed}, ${hash}, ${clientSeed} from u
+      insert into public.mines_games (user_id, bet, tiles, mines, server_seed, server_seed_hash, client_seed)
+      select ${userId}, ${bet}, ${tiles}, ${mines}, ${seed}, ${hash}, ${clientSeed} from u
       returning id
     ), l as (
       insert into public.ledger (user_id, delta, balance_after, reason, ref)
@@ -113,8 +117,8 @@ export async function start(userId: string, p: { bet?: unknown; mines?: unknown;
     throw new UserError('Nemáš dost Martinů.');
   }
 
-  const positions = new Set(await minePositions(seed, clientSeed, mines));
-  const g: Game = { id: row.id, userId, bet, mines, seed, seedHash: hash, clientSeed, positions, revealed: [], closing: false, chain: Promise.resolve() };
+  const positions = new Set(await minePositions(seed, clientSeed, mines, tiles));
+  const g: Game = { id: row.id, userId, bet, tiles, mines, seed, seedHash: hash, clientSeed, positions, revealed: [], closing: false, chain: Promise.resolve() };
   games.set(userId, g);
   return { game: view(g), balance: row.balance };
 }
@@ -123,7 +127,7 @@ export async function reveal(userId: string, tileRaw: unknown) {
   const g = games.get(userId);
   if (!g || g.closing) throw new UserError('Žádná rozehraná hra.');
   const tile = Number(tileRaw);
-  if (!Number.isInteger(tile) || tile < 0 || tile >= MINES_TILES) throw new UserError('Neplatné políčko.');
+  if (!Number.isInteger(tile) || tile < 0 || tile >= g.tiles) throw new UserError('Neplatné políčko.');
   if (g.revealed.includes(tile)) return { game: view(g) };
 
   if (g.positions.has(tile)) {
@@ -135,8 +139,8 @@ export async function reveal(userId: string, tileRaw: unknown) {
   }
 
   g.revealed.push(tile);
-  if (g.revealed.length === MINES_TILES - g.mines) {
-    // Every gem found: cash out automatically.
+  if (g.revealed.length === g.tiles - g.mines || minesPayout(g.bet, g.mines, g.revealed.length, g.tiles) >= MINES_MAX_PAYOUT) {
+    // Every gem found, or the maximum win reached: cash out automatically.
     return cashout(userId);
   }
   const revealed = [...g.revealed];
@@ -149,7 +153,7 @@ export async function cashout(userId: string) {
   if (!g || g.closing) throw new UserError('Žádná rozehraná hra.');
   if (g.revealed.length === 0) throw new UserError('Nejdřív odkryj aspoň jedno políčko.');
   g.closing = true;
-  const payout = minesPayout(g.bet, g.mines, g.revealed.length);
+  const payout = minesPayout(g.bet, g.mines, g.revealed.length, g.tiles);
   try {
     await g.chain;
     const [row] = await sql<{ balance: number }[]>`
@@ -174,18 +178,19 @@ export async function cashout(userId: string) {
 
 /** After a restart: bring running games back into memory. */
 export async function restore() {
-  const rows = await sql<{ id: number; user_id: string; bet: number; mines: number; server_seed: string; server_seed_hash: string; client_seed: string; revealed: number[] }[]>`
-    select id, user_id, bet, mines, server_seed, server_seed_hash, client_seed, revealed from public.mines_games where status = 'active'`;
+  const rows = await sql<{ id: number; user_id: string; bet: number; tiles: number; mines: number; server_seed: string; server_seed_hash: string; client_seed: string; revealed: number[] }[]>`
+    select id, user_id, bet, tiles, mines, server_seed, server_seed_hash, client_seed, revealed from public.mines_games where status = 'active'`;
   for (const r of rows) {
     games.set(r.user_id, {
       id: r.id,
       userId: r.user_id,
       bet: r.bet,
+      tiles: r.tiles,
       mines: r.mines,
       seed: r.server_seed,
       seedHash: r.server_seed_hash,
       clientSeed: r.client_seed,
-      positions: new Set(await minePositions(r.server_seed, r.client_seed, r.mines)),
+      positions: new Set(await minePositions(r.server_seed, r.client_seed, r.mines, r.tiles)),
       revealed: (r.revealed ?? []).map(Number),
       closing: false,
       chain: Promise.resolve(),
@@ -195,8 +200,8 @@ export async function restore() {
 }
 
 export async function verify(id: unknown): Promise<MinesVerify> {
-  const [r] = await sql<{ id: number; username: string; bet: number; mines: number; revealed: number[]; status: 'cashed' | 'busted'; payout: number; server_seed: string; server_seed_hash: string; client_seed: string; finished_at: Date }[]>`
-    select g.id, p.username, g.bet, g.mines, g.revealed, g.status, g.payout, g.server_seed, g.server_seed_hash, g.client_seed, g.finished_at
+  const [r] = await sql<{ id: number; username: string; bet: number; tiles: number; mines: number; revealed: number[]; status: 'cashed' | 'busted'; payout: number; server_seed: string; server_seed_hash: string; client_seed: string; finished_at: Date }[]>`
+    select g.id, p.username, g.bet, g.tiles, g.mines, g.revealed, g.status, g.payout, g.server_seed, g.server_seed_hash, g.client_seed, g.finished_at
     from public.mines_games g join public.profiles p on p.id = g.user_id
     where g.id = ${Number(id) || 0} and g.status <> 'active'`;
   if (!r) throw new UserError('Hra neexistuje nebo ještě běží.');
@@ -204,6 +209,7 @@ export async function verify(id: unknown): Promise<MinesVerify> {
     id: r.id,
     player: r.username,
     bet: r.bet,
+    tiles: r.tiles,
     mines: r.mines,
     revealed: (r.revealed ?? []).map(Number),
     status: r.status,
@@ -211,7 +217,7 @@ export async function verify(id: unknown): Promise<MinesVerify> {
     serverSeed: r.server_seed,
     seedHash: r.server_seed_hash,
     clientSeed: r.client_seed,
-    minePositions: await minePositions(r.server_seed, r.client_seed, r.mines),
+    minePositions: await minePositions(r.server_seed, r.client_seed, r.mines, r.tiles),
     finishedAt: r.finished_at.toISOString(),
   };
 }
