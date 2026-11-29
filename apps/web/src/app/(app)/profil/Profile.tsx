@@ -86,7 +86,7 @@ export function Profile() {
                     )}
                     {minesGame && (
                       <Link href={`/ferovost?mines=${minesGame}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
-                        Mines #{minesGame}
+                        Miny #{minesGame}
                       </Link>
                     )}
                   </p>

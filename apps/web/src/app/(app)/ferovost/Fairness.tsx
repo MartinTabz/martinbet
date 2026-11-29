@@ -57,7 +57,7 @@ export function Fairness() {
     <div className="space-y-5">
       {minesId > 0 && (
         <div className="card p-5 sm:p-6">
-          <h2 className="mb-3 text-lg font-bold">Ověřit hru Mines</h2>
+          <h2 className="mb-3 text-lg font-bold">Ověřit hru Miny</h2>
           <MinesVerify id={minesId} />
         </div>
       )}

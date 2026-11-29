@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { CheckCircle2, XCircle } from 'lucide-react';
-import { MINES_TILES, martins, minePositions, sha256Hex, type MinesVerify as Data } from '@martinbet/shared';
+import { gridSide, martins, minePositions, sha256Hex, type MinesVerify as Data } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
 import { useGame } from '@/lib/game/store';
 import { BombIcon, GemIcon } from '@/components/mines/Icons';
@@ -21,7 +21,7 @@ export function MinesVerify({ id }: { id: number }) {
       .then(async (d) => {
         setData(d);
         const hash = await sha256Hex(d.serverSeed);
-        const pos = await minePositions(d.serverSeed, d.clientSeed, d.mines);
+        const pos = await minePositions(d.serverSeed, d.clientSeed, d.mines, d.tiles);
         setChecks([
           { label: 'SHA-256 seedu odpovídá hashi zveřejněnému před hrou', ok: hash === d.seedHash },
           { label: 'Rozmístění min přepočítané v prohlížeči souhlasí', ok: pos.join(',') === d.minePositions.join(',') },
@@ -37,11 +37,11 @@ export function MinesVerify({ id }: { id: number }) {
   return (
     <div className="space-y-4">
       <p className="font-bold">
-        Mines #{data.id} · {data.player} · {data.mines} {data.mines === 1 ? 'mina' : data.mines < 5 ? 'miny' : 'min'} ·{' '}
+        Miny #{data.id} · {data.player} · pole {data.tiles} · {data.mines} {data.mines === 1 ? 'mina' : data.mines < 5 ? 'miny' : 'min'} ·{' '}
         {data.status === 'cashed' ? <span className="text-green-hi">výhra {martins(data.payout)}</span> : <span className="text-red-hi">mina</span>}
       </p>
-      <div className="grid max-w-64 grid-cols-5 gap-1.5">
-        {Array.from({ length: MINES_TILES }, (_, t) => (
+      <div className="grid max-w-72 gap-1" style={{ gridTemplateColumns: `repeat(${gridSide(data.tiles)}, minmax(0, 1fr))` }}>
+        {Array.from({ length: data.tiles }, (_, t) => (
           <div
             key={t}
             className={clsx(
@@ -77,7 +77,7 @@ export function MinesVerify({ id }: { id: number }) {
         </ul>
       )}
       <p className="text-xs text-muted">
-        Miny = Fisher–Yates zamíchání 25 políček, náhodná čísla z HMAC_SHA256(serverSeed, clientSeed + &quot;:&quot; + i).
+        Miny = Fisher–Yates zamíchání políček, náhodná čísla z HMAC_SHA256(serverSeed, clientSeed + &quot;:&quot; + i).
       </p>
     </div>
   );

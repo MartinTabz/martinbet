@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
-import { ChevronDown, Shuffle, ShieldCheck } from 'lucide-react';
+import { Shuffle, ShieldCheck } from 'lucide-react';
 import {
   MAX_BET,
   MIN_BET,
-  MINES_MAX,
-  MINES_MIN,
-  MINES_TILES,
+  MINES_GRIDS,
+
+  isMinesGrid,
   formatMultiplier,
   martins,
   parseMartin,
@@ -23,10 +23,20 @@ import { useGame } from '@/lib/game/store';
 import { play } from '@/lib/sound';
 import { Amount, Coin } from '@/components/ui/Coin';
 import { BombIcon, GemIcon } from './Icons';
+import { GridPicker, MinesSlider } from './Selectors';
 
 const BET_KEY = 'mb:mines-bet';
 const COUNT_KEY = 'mb:mines-count';
-const TILES = Array.from({ length: MINES_TILES }, (_, i) => i);
+const GRID_KEY = 'mb:mines-grid';
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+/** Static class names so Tailwind generates them. */
+const BOARD: Record<number, string> = {
+  25: 'grid-cols-5 grid-rows-5 gap-2 sm:gap-3',
+  36: 'grid-cols-6 grid-rows-6 gap-1.5 sm:gap-2.5',
+  49: 'grid-cols-7 grid-rows-7 gap-1.5 sm:gap-2',
+  64: 'grid-cols-8 grid-rows-8 gap-1 sm:gap-1.5',
+};
 
 function load(key: string, fallback: string) {
   try {
@@ -50,6 +60,7 @@ export function Mines() {
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [input, setInput] = useState('10');
   const [count, setCount] = useState(3);
+  const [tiles, setTiles] = useState<number>(MINES_GRIDS[0]);
   const [starting, setStarting] = useState(false);
   const [cashing, setCashing] = useState(false);
   const [shake, setShake] = useState(false);
@@ -59,8 +70,18 @@ export function Mines() {
 
   useEffect(() => {
     setInput(load(BET_KEY, '10'));
-    setCount(Math.min(MINES_MAX, Math.max(MINES_MIN, Number(load(COUNT_KEY, '3')) || 3)));
+    const grid = Number(load(GRID_KEY, '25'));
+    const t = isMinesGrid(grid) ? grid : 25;
+    setTiles(t);
+    setCount(Math.min(t - 1, Math.max(1, Number(load(COUNT_KEY, '3')) || 3)));
   }, []);
+  useEffect(() => save(GRID_KEY, String(tiles)), [tiles]);
+  // A finished game keeps showing its board until the next one starts.
+  const changeTiles = (t: number) => {
+    setTiles(t);
+    setCount((c) => Math.min(t - 1, c));
+    if (gameRef.current && gameRef.current.status !== 'active') setGame(null);
+  };
   useEffect(() => save(BET_KEY, input), [input]);
   useEffect(() => save(COUNT_KEY, String(count)), [count]);
 
@@ -98,7 +119,7 @@ export function Mines() {
     useGame.setState((s) => ({ balance: s.balance - amount }));
     play('bet');
     try {
-      const res = await request<{ game: MinesGame; balance: number }>('mines:start', { bet: amount, mines: count, clientSeed: randomClientSeed() });
+      const res = await request<{ game: MinesGame; balance: number }>('mines:start', { bet: amount, tiles, mines: count, clientSeed: randomClientSeed() });
       setGame(res.game);
       useGame.setState({ balance: res.balance });
     } catch (e) {
@@ -166,19 +187,20 @@ export function Mines() {
   function randomPick() {
     const g = gameRef.current;
     if (!g || g.status !== 'active') return;
-    const free = TILES.filter((t) => !g.revealed.includes(t) && !pendingRef.current.has(t));
+    const free = range(g.tiles).filter((t) => !g.revealed.includes(t) && !pendingRef.current.has(t));
     const t = free[Math.floor(Math.random() * free.length)];
     if (t !== undefined) void reveal(t);
   }
 
   const mineSet = new Set(game?.minePositions ?? []);
+  const boardTiles = game ? game.tiles : tiles;
   const ended = game !== null && game.status !== 'active';
   const profit = game ? game.payout - game.bet : 0;
 
   return (
     <div className="space-y-4">
       <header className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Mines</h1>
+        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Miny</h1>
         <Link
           href={ended ? `/ferovost?mines=${game.id}` : '/ferovost'}
           className="flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors hover:text-gold"
@@ -231,36 +253,8 @@ export function Mines() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-muted">Počet min</span>
-              <span className={clsx('relative block', active && 'opacity-60')}>
-                <select
-                  value={active ? game.mines : count}
-                  onChange={(e) => {
-                    setCount(Number(e.target.value));
-                    play('ui');
-                  }}
-                  disabled={active}
-                  className="h-12 w-full cursor-pointer appearance-none rounded-xl border border-line bg-bg pl-3 pr-9 text-base font-bold outline-none focus:border-gold/60 disabled:cursor-not-allowed"
-                >
-                  {Array.from({ length: MINES_MAX - MINES_MIN + 1 }, (_, i) => i + MINES_MIN).map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-              </span>
-            </label>
-            <div>
-              <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-muted">Drahokamy</span>
-              <div className="flex h-12 items-center gap-2 rounded-xl border border-line bg-raised/50 px-3 text-base font-bold text-muted">
-                <GemIcon className="size-5 drop-shadow-none" />
-                {MINES_TILES - (active ? game.mines : count) - (active ? revealedCount : 0)}
-              </div>
-            </div>
-          </div>
+          <GridPicker value={active ? game.tiles : tiles} onChange={changeTiles} disabled={active} />
+          <MinesSlider tiles={active ? game.tiles : tiles} mines={active ? game.mines : count} onChange={setCount} disabled={active} />
 
           {active && (
             <div className="motion-safe:animate-fade-up">
@@ -300,12 +294,13 @@ export function Mines() {
         </section>
 
         {/* Board */}
+        <div className="order-1 min-w-0 flex-1 lg:order-2">
         <section
-          className={clsx('card relative order-1 flex-1 p-3 sm:p-5 lg:order-2', shake && 'motion-safe:animate-shake')}
+          className={clsx('card relative mx-auto aspect-square w-full max-w-[40rem] p-2.5 sm:p-4', shake && 'motion-safe:animate-shake')}
           aria-label="Hrací plocha"
         >
-          <div className="mx-auto grid max-w-[34rem] grid-cols-5 gap-2 sm:gap-3">
-            {TILES.map((t) => {
+          <div className={clsx('grid size-full', BOARD[boardTiles])}>
+            {range(boardTiles).map((t) => {
               const mine = mineSet.has(t);
               const mineHit = game?.hit === t;
               const found = game?.revealed.includes(t) ?? false;
@@ -322,7 +317,8 @@ export function Mines() {
                   disabled={!clickable}
                   aria-label={found ? `Políčko ${t + 1}: drahokam` : showMine ? `Políčko ${t + 1}: mina` : `Políčko ${t + 1}`}
                   className={clsx(
-                    'relative grid aspect-square select-none place-items-center rounded-xl transition-[transform,background-color,box-shadow,filter] duration-150 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]',
+                    'relative grid min-h-0 select-none place-items-center transition-[transform,background-color,box-shadow,filter] duration-150 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]',
+                    boardTiles >= 49 ? 'rounded-lg' : 'rounded-xl',
                     !found && !showMine && !showGem && 'mine-tile',
                     clickable && 'cursor-pointer hover:-translate-y-0.5 hover:brightness-125 active:translate-y-0 active:scale-95',
                     !active && !ended && 'cursor-default',
@@ -349,6 +345,7 @@ export function Mines() {
             </div>
           )}
         </section>
+        </div>
       </div>
     </div>
   );
