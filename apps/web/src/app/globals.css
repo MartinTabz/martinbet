@@ -225,3 +225,36 @@ body {
     linear-gradient(180deg, #ffffff, #dcdde1);
   box-shadow: 0 2px 6px rgb(0 0 0 / 0.5);
 }
+
+/* ── Blackjack ────────────────────────────────────────────────────────── */
+.bj-card {
+  width: var(--bj-w);
+  height: calc(var(--bj-w) * 1.4);
+}
+.bj-table {
+  --bj-w: 62px;
+  --bj-rank: 17px;
+  --bj-suit-sm: 13px;
+  --bj-suit-lg: 30px;
+}
+@media (min-width: 640px) {
+  .bj-table {
+    --bj-w: 84px;
+    --bj-rank: 22px;
+    --bj-suit-sm: 16px;
+    --bj-suit-lg: 40px;
+  }
+}
+@keyframes bj-deal-player {
+  from { transform: translate(min(42vw, 420px), -240px) rotate(-28deg); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes bj-deal-dealer {
+  from { transform: translate(min(42vw, 420px), 60px) rotate(-28deg); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.bj-deal-player { animation: bj-deal-player 0.42s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+.bj-deal-dealer { animation: bj-deal-dealer 0.42s cubic-bezier(0.2, 0.8, 0.25, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .bj-deal-player, .bj-deal-dealer { animation: none; }
+}

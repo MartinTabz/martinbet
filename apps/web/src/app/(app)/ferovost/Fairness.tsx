@@ -9,6 +9,7 @@ import { request } from '@/lib/game/socket';
 import { useGame } from '@/lib/game/store';
 import { DOT } from '@/components/roulette/History';
 import { MinesVerify } from './MinesVerify';
+import { BjVerify } from './BjVerify';
 
 const COLOR_NAME: Record<Color, string> = { red: 'červená', black: 'černá', green: 'zelená' };
 
@@ -52,9 +53,16 @@ export function Fairness() {
   }, [params, status]);
 
   const minesId = Number(params.get('mines'));
+  const bjId = Number(params.get('blackjack'));
 
   return (
     <div className="space-y-5">
+      {bjId > 0 && (
+        <div className="card p-5 sm:p-6">
+          <h2 className="mb-3 text-lg font-bold">Ověřit hru Blackjack</h2>
+          <BjVerify id={bjId} />
+        </div>
+      )}
       {minesId > 0 && (
         <div className="card p-5 sm:p-6">
           <h2 className="mb-3 text-lg font-bold">Ověřit hru Miny</h2>

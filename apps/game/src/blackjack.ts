@@ -116,7 +116,7 @@ function view(g: Game): BjGame {
 function persist(g: Game) {
   const state = JSON.stringify(snapshot(g));
   g.chain = g.chain
-    .then(() => sql`update public.blackjack_games set state = ${state}::jsonb where id = ${g.id} and status = 'active'`)
+    .then(() => sql`update public.blackjack_games set state = ${state}::text::jsonb where id = ${g.id} and status = 'active'`)
     .catch((e) => console.error(`[bj] write for game ${g.id} failed`, e));
 }
 
@@ -227,7 +227,7 @@ async function finishIfDone(g: Game): Promise<number | undefined> {
   const [row] = await sql<{ balance: number }[]>`
     with gm as (
       update public.blackjack_games set status = 'finished', payout = ${g.payout}, total_bet = ${g.totalBet},
-        state = ${state}::jsonb, finished_at = now()
+        state = ${state}::text::jsonb, finished_at = now()
       where id = ${g.id} and status = 'active' returning user_id
     ), u as (
       update public.profiles p set balance = p.balance + ${g.payout} from gm where p.id = gm.user_id returning p.balance
@@ -306,7 +306,7 @@ export async function start(userId: string, p: { bet?: unknown; clientSeed?: unk
       where id = ${userId} and status = 'active' and balance >= ${bet} returning balance
     ), gm as (
       insert into public.blackjack_games (user_id, bet, total_bet, server_seed, server_seed_hash, client_seed, state)
-      select ${userId}, ${bet}, ${bet}, ${seed}, ${hash}, ${clientSeed}, ${JSON.stringify(snapshot(g))}::jsonb from u
+      select ${userId}, ${bet}, ${bet}, ${seed}, ${hash}, ${clientSeed}, ${JSON.stringify(snapshot(g))}::text::jsonb from u
       returning id
     ), l as (
       insert into public.ledger (user_id, delta, balance_after, reason, ref)

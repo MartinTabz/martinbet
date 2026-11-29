@@ -32,10 +32,10 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 /** Static class names so Tailwind generates them. */
 const BOARD: Record<number, string> = {
-  25: 'grid-cols-5 grid-rows-5 gap-2 sm:gap-3',
-  36: 'grid-cols-6 grid-rows-6 gap-1.5 sm:gap-2.5',
-  49: 'grid-cols-7 grid-rows-7 gap-1.5 sm:gap-2',
-  64: 'grid-cols-8 grid-rows-8 gap-1 sm:gap-1.5',
+  25: 'grid-cols-5 gap-2 sm:gap-3',
+  36: 'grid-cols-6 gap-1.5 sm:gap-2.5',
+  49: 'grid-cols-7 gap-1.5 sm:gap-2',
+  64: 'grid-cols-8 gap-1 sm:gap-1.5',
 };
 
 function load(key: string, fallback: string) {
@@ -294,12 +294,11 @@ export function Mines() {
         </section>
 
         {/* Board */}
-        <div className="order-1 min-w-0 flex-1 lg:order-2">
         <section
-          className={clsx('card relative mx-auto aspect-square w-full max-w-[40rem] p-2.5 sm:p-4', shake && 'motion-safe:animate-shake')}
+          className={clsx('card relative order-1 min-w-0 flex-1 p-3 sm:p-5 lg:order-2', shake && 'motion-safe:animate-shake')}
           aria-label="Hrací plocha"
         >
-          <div className={clsx('grid size-full', BOARD[boardTiles])}>
+          <div className={clsx('mx-auto grid max-w-[34rem]', BOARD[boardTiles])}>
             {range(boardTiles).map((t) => {
               const mine = mineSet.has(t);
               const mineHit = game?.hit === t;
@@ -317,7 +316,7 @@ export function Mines() {
                   disabled={!clickable}
                   aria-label={found ? `Políčko ${t + 1}: drahokam` : showMine ? `Políčko ${t + 1}: mina` : `Políčko ${t + 1}`}
                   className={clsx(
-                    'relative grid min-h-0 select-none place-items-center transition-[transform,background-color,box-shadow,filter] duration-150 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]',
+                    'relative grid aspect-square select-none place-items-center transition-[transform,background-color,box-shadow,filter] duration-150 [-webkit-tap-highlight-color:transparent] [touch-action:manipulation]',
                     boardTiles >= 49 ? 'rounded-lg' : 'rounded-xl',
                     !found && !showMine && !showGem && 'mine-tile',
                     clickable && 'cursor-pointer hover:-translate-y-0.5 hover:brightness-125 active:translate-y-0 active:scale-95',
@@ -345,7 +344,6 @@ export function Mines() {
             </div>
           )}
         </section>
-        </div>
       </div>
     </div>
   );

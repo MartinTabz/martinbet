@@ -74,6 +74,7 @@ export function Profile() {
           {items.map((it) => {
             const round = it.ref?.startsWith('roulette:') ? it.ref.slice(9) : null;
             const minesGame = it.ref?.startsWith('mines:') ? it.ref.slice(6) : null;
+            const bjGame = it.ref?.startsWith('blackjack:') ? it.ref.slice(10) : null;
             return (
               <li key={it.id} className="flex items-center gap-3 px-5 py-3 text-sm">
                 <div className="min-w-0 flex-1">
@@ -82,6 +83,11 @@ export function Profile() {
                     {round && (
                       <Link href={`/ferovost?kolo=${round}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
                         kolo #{round}
+                      </Link>
+                    )}
+                    {bjGame && (
+                      <Link href={`/ferovost?blackjack=${bjGame}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
+                        Blackjack #{bjGame}
                       </Link>
                     )}
                     {minesGame && (
