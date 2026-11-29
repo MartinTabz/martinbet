@@ -23,7 +23,10 @@ export type SoundName =
   | 'send'
   | 'error'
   | 'lose'
-  | 'card';
+  | 'card'
+  | 'gem'
+  | 'explode'
+  | 'flip';
 
 const SOUNDS: Record<SoundName, { file: string; volume: number }> = {
   tick: { file: 'tick', volume: 0.35 },
@@ -45,6 +48,9 @@ const SOUNDS: Record<SoundName, { file: string; volume: number }> = {
   error: { file: 'error', volume: 0.45 },
   lose: { file: 'lose', volume: 0.3 },
   card: { file: 'card', volume: 0.6 },
+  gem: { file: 'gem', volume: 0.6 },
+  explode: { file: 'explode', volume: 0.7 },
+  flip: { file: 'flip', volume: 0.35 },
 };
 
 const STORAGE_KEY = 'mb:sound';

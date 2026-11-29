@@ -2,7 +2,7 @@ import { CircleDot, Bomb, Wallet, ShieldCheck, User, Crown } from 'lucide-react'
 
 export const NAV = [
   { href: '/', label: 'Ruleta', icon: CircleDot },
-  { href: '/mines', label: 'Mines', icon: Bomb, soon: true },
+  { href: '/mines', label: 'Mines', icon: Bomb },
 ] as const;
 
 export const NAV_ACCOUNT = [

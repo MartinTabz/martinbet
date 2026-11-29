@@ -8,6 +8,7 @@ import { computeRoll, drandUrl, sha256Hex, martins, type ChainInfo, type Color, 
 import { request } from '@/lib/game/socket';
 import { useGame } from '@/lib/game/store';
 import { DOT } from '@/components/roulette/History';
+import { MinesVerify } from './MinesVerify';
 
 const COLOR_NAME: Record<Color, string> = { red: 'červená', black: 'černá', green: 'zelená' };
 
@@ -50,10 +51,18 @@ export function Fairness() {
       });
   }, [params, status]);
 
+  const minesId = Number(params.get('mines'));
+
   return (
     <div className="space-y-5">
+      {minesId > 0 && (
+        <div className="card p-5 sm:p-6">
+          <h2 className="mb-3 text-lg font-bold">Ověřit hru Mines</h2>
+          <MinesVerify id={minesId} />
+        </div>
+      )}
       <div className="card p-5 sm:p-6">
-        <h2 className="text-lg font-bold">Ověřit kolo</h2>
+        <h2 className="text-lg font-bold">Ověřit kolo rulety</h2>
         <form
           className="mt-3 flex gap-2"
           onSubmit={(e) => {

@@ -44,10 +44,12 @@ export function RoundStatus() {
         sub = 'Vyber částku a barvu';
         right = (
           <>
-            <p className={clsx(CAPTION, 'text-muted')}>Točí se za</p>
-            <p className={clsx('mt-0.5 font-extrabold tabular-nums leading-none', urgent ? 'text-red-hi motion-safe:animate-urgent' : 'text-gold-hi')}>
-              <span className="text-[28px] sm:text-3xl">{(left / 1000).toFixed(1).replace('.', ',')}</span>
-              <span className="ml-1 text-sm">s</span>
+            <p className="flex items-baseline justify-end gap-2 leading-none">
+              <span className={clsx(CAPTION, 'hidden text-muted sm:inline')}>Točí se za</span>
+              <span className={clsx('font-extrabold tabular-nums', urgent ? 'text-red-hi motion-safe:animate-urgent' : 'text-gold-hi')}>
+                <span className="text-xl sm:text-2xl">{(left / 1000).toFixed(1).replace('.', ',')}</span>
+                <span className="ml-0.5 text-xs">s</span>
+              </span>
             </p>
           </>
         );
@@ -86,7 +88,7 @@ export function RoundStatus() {
           const payout = mine.filter((b) => b.color === last.color).reduce((s, b) => s + b.amount, 0) * MULTIPLIER[last.color];
 
           badge = (
-            <span className={clsx('grid size-full place-items-center rounded-[inherit] text-lg font-extrabold text-white motion-safe:animate-pop', TILE[last.color])}>
+            <span className={clsx('grid size-full place-items-center rounded-[inherit] text-sm font-extrabold text-white motion-safe:animate-pop', TILE[last.color])}>
               {last.color === 'green' ? <Crown className="size-5" strokeWidth={2.6} aria-hidden /> : last.number}
             </span>
           );
@@ -99,16 +101,16 @@ export function RoundStatus() {
           if (payout > 0) {
             frame = 'border-gold/60';
             right = (
-              <div className="motion-safe:animate-fade-up">
-                <p className={clsx(CAPTION, 'text-gold')}>Tvoje výhra</p>
-                <Amount cents={payout} className="mt-0.5 text-lg font-extrabold leading-none text-gold-hi sm:text-xl" coinClass="size-4" />
+              <div className="flex items-baseline gap-2 motion-safe:animate-fade-up">
+                <p className={clsx(CAPTION, 'hidden text-gold sm:block')}>Tvoje výhra</p>
+                <Amount cents={payout} className="text-base font-extrabold leading-none text-gold-hi sm:text-lg" coinClass="size-4" />
               </div>
             );
           } else if (staked > 0) {
             right = (
-              <div className="motion-safe:animate-fade-up">
-                <p className={clsx(CAPTION, 'text-muted')}>Tentokrát nic</p>
-                <p className="mt-1 flex items-center justify-end gap-1.5 text-sm font-bold tabular-nums leading-none text-muted">
+              <div className="flex items-baseline gap-2 motion-safe:animate-fade-up">
+                <p className={clsx(CAPTION, 'hidden text-muted sm:block')}>Tentokrát nic</p>
+                <p className="flex items-center justify-end gap-1.5 text-sm font-bold tabular-nums leading-none text-muted">
                   <Coin className="size-3.5 opacity-70" />−{formatMartin(staked)}
                 </p>
               </div>
@@ -120,18 +122,18 @@ export function RoundStatus() {
   }
 
   return (
-    <div className={clsx('rounded-xl border bg-bg px-3 py-2.5 transition-colors duration-300 sm:px-4 sm:py-3', frame)}>
-      <div className="flex items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-raised">{badge}</span>
-        <div className="min-w-0 flex-1">
-          <p role="status" className="text-sm font-extrabold leading-tight text-balance sm:text-base">
+    <div className={clsx('rounded-xl border bg-bg px-3 py-2 transition-colors duration-300 sm:px-4', frame)}>
+      <div className="flex min-h-8 items-center gap-3">
+        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-raised [&_svg]:size-4">{badge}</span>
+        <p className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span role="status" className="truncate text-sm font-extrabold sm:text-[15px]">
             {title}
-          </p>
-          <p className="mt-0.5 text-xs font-medium text-muted">{sub}</p>
-        </div>
+          </span>
+          <span className="hidden truncate text-xs font-medium text-muted md:inline">{sub}</span>
+        </p>
         {right && <div className="shrink-0 text-right">{right}</div>}
       </div>
-      <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-raised" aria-hidden>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-raised" aria-hidden>
         {bar}
       </div>
     </div>

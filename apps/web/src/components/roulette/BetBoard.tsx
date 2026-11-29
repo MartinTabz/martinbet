@@ -107,7 +107,7 @@ export function BetBoard() {
     void placeBet(color, amount);
   }
 
-  let hint: React.ReactNode;
+  let hint: React.ReactNode = null;
   let bad = false;
   if (broke) {
     bad = true;
@@ -132,12 +132,6 @@ export function BetBoard() {
         <button type="button" onClick={tap(setMax)} className="cursor-pointer font-bold text-gold underline underline-offset-2 hover:text-gold-hi">
           Vsadit všechno
         </button>
-      </>
-    );
-  } else {
-    hint = (
-      <>
-        Vsadit můžeš {LIMITS}.<span className="hidden @3xl:inline"> Šipkami ↑ ↓ částku doladíš.</span>
       </>
     );
   }
@@ -283,7 +277,7 @@ export function BetBoard() {
             </div>
           </div>
 
-          <p id="bet-hint" aria-live="polite" className={clsx('col-span-full -mt-0.5 text-xs font-medium', bad ? 'text-red-hi' : 'text-muted', !bad && input.trim() !== '' && '@max-md:hidden')}>
+          <p id="bet-hint" aria-live="polite" className={clsx('col-span-full -mt-0.5 text-xs font-medium empty:hidden', bad ? 'text-red-hi' : 'text-muted')}>
             {hint}
           </p>
         </div>
