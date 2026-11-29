@@ -1,14 +1,16 @@
 import { createServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
-import type { Ack, ClientToServer, Me, PublicUser, ServerToClient } from '@martinbet/shared';
+import type { Ack, ChatMessage, ClientToServer, Me, PublicUser, ServerToClient } from '@martinbet/shared';
 import { env } from './env';
 import { sql } from './db';
 import { loadMe, verifyToken } from './auth';
 import { BetError, Roulette } from './roulette';
 import * as wallet from './wallet';
+import { recentChat, sendChat } from './chat';
 
 interface SocketData {
   me: Me;
+  chat: ChatMessage[];
 }
 type IO = Server<ClientToServer, ServerToClient, Record<string, never>, SocketData>;
 type Sock = Socket<ClientToServer, ServerToClient, Record<string, never>, SocketData>;
@@ -82,6 +84,10 @@ io.use(async (socket, next) => {
     if (!me) return next(new Error('unauthorized'));
     if (me.status !== 'active') return next(new Error(me.status));
     socket.data.me = me;
+    socket.data.chat = await recentChat().catch((e) => {
+      console.error('[chat] history', e);
+      return [];
+    });
     next();
   } catch {
     next(new Error('unauthorized'));
@@ -90,6 +96,7 @@ io.use(async (socket, next) => {
 
 io.on('connection', (socket: Sock) => {
   const me = socket.data.me;
+  const chat = socket.data.chat;
   socket.join(userRoom(me.id));
   online.set(me.id, (online.get(me.id) ?? 0) + 1);
   broadcastOnline();
@@ -100,7 +107,16 @@ io.on('connection', (socket: Sock) => {
     online: online.size,
     serverTime: Date.now(),
     me,
+    chat,
   });
+
+  socket.on('chat:send', (p, cb) =>
+    handle(cb, async () => {
+      const msg = await sendChat(publicUser(me), p?.body);
+      io.emit('chat:message', msg);
+      return msg;
+    }),
+  );
 
   socket.on('time', (cb) => typeof cb === 'function' && cb(Date.now()));
 
@@ -128,6 +144,24 @@ io.on('connection', (socket: Sock) => {
     handle(cb, async () => {
       requireAdmin();
       return wallet.adminUsers(isOnline);
+    }),
+  );
+  socket.on('admin:allowlist', (cb) =>
+    handle(cb, async () => {
+      requireAdmin();
+      return wallet.allowlist();
+    }),
+  );
+  socket.on('admin:allowlist:add', (p, cb) =>
+    handle(cb, async () => {
+      requireAdmin();
+      return wallet.allowlistAdd(p ?? {});
+    }),
+  );
+  socket.on('admin:allowlist:remove', (p, cb) =>
+    handle(cb, async () => {
+      requireAdmin();
+      return wallet.allowlistRemove(p?.discordId);
     }),
   );
   socket.on('admin:update', (p, cb) =>

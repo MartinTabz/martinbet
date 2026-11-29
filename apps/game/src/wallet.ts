@@ -2,6 +2,7 @@ import {
   DEPOSIT_LIMIT_PER_HOUR,
   MIN_BET,
   type AdminUser,
+  type AllowlistEntry,
   type ChainInfo,
   type DepositLimit,
   type FairRound,
@@ -139,4 +140,32 @@ export async function adminUpdate(
     if (!row) throw new UserError('Uživatel neexistuje.');
     return toAdminUser(row, online);
   });
+}
+
+// --- allowlist -----------------------------------------------------------------
+
+export async function allowlist(): Promise<AllowlistEntry[]> {
+  const rows = await sql<{ discord_id: string; role: UserRole; note: string | null; created_at: Date }[]>`
+    select discord_id, role, note, created_at from public.discord_allowlist order by created_at`;
+  return rows.map((r) => ({ discordId: r.discord_id, role: r.role, note: r.note, createdAt: r.created_at.toISOString() }));
+}
+
+export async function allowlistAdd(p: { discordId?: unknown; role?: unknown; note?: unknown }): Promise<AllowlistEntry[]> {
+  const discordId = String(p.discordId ?? '').trim();
+  if (!/^[0-9]{5,25}$/.test(discordId)) throw new UserError('Discord ID je číslo (např. 345521602542436352).');
+  const role: UserRole = p.role === 'admin' ? 'admin' : 'player';
+  const note = p.note ? String(p.note).slice(0, 64) : null;
+  await sql.begin(async (tx) => {
+    await tx`insert into public.discord_allowlist (discord_id, role, note) values (${discordId}, ${role}, ${note})
+             on conflict (discord_id) do update set role = excluded.role, note = coalesce(excluded.note, public.discord_allowlist.note)`;
+    // Someone with this ID may already be waiting.
+    await tx`update public.profiles set status = 'active', role = ${role}, approved_at = coalesce(approved_at, now())
+             where discord_id = ${discordId} and status = 'pending'`;
+  });
+  return allowlist();
+}
+
+export async function allowlistRemove(discordId: unknown): Promise<AllowlistEntry[]> {
+  await sql`delete from public.discord_allowlist where discord_id = ${String(discordId ?? '')}`;
+  return allowlist();
 }

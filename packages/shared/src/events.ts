@@ -70,12 +70,32 @@ export interface Me {
   balance: number;
 }
 
+export interface ChatMessage {
+  id: number;
+  user: PublicUser;
+  body: string;
+  /** ms since epoch */
+  createdAt: number;
+}
+
+/** Chat messages are kept for this long. */
+export const CHAT_TTL_MS = 12 * 60 * 60 * 1000;
+export const CHAT_MAX_LENGTH = 300;
+
+export interface AllowlistEntry {
+  discordId: string;
+  role: UserRole;
+  note: string | null;
+  createdAt: string;
+}
+
 export interface GameState {
   round: RoundView;
   history: HistoryItem[];
   online: number;
   serverTime: number;
   me: Me;
+  chat: ChatMessage[];
 }
 
 export interface LedgerItem {
@@ -140,6 +160,7 @@ export interface ServerToClient {
   balance: (balance: number) => void;
   online: (n: number) => void;
   notice: (msg: string) => void;
+  'chat:message': (m: ChatMessage) => void;
 }
 
 export interface ClientToServer {
@@ -152,6 +173,10 @@ export interface ClientToServer {
   'fair:round': (p: { id: number }, cb: AckFn<FairRound>) => void;
   'fair:chains': (cb: AckFn<ChainInfo[]>) => void;
   'admin:users': (cb: AckFn<AdminUser[]>) => void;
+  'chat:send': (p: { body: string }, cb: AckFn<ChatMessage>) => void;
+  'admin:allowlist': (cb: AckFn<AllowlistEntry[]>) => void;
+  'admin:allowlist:add': (p: { discordId: string; role?: UserRole; note?: string }, cb: AckFn<AllowlistEntry[]>) => void;
+  'admin:allowlist:remove': (p: { discordId: string }, cb: AckFn<AllowlistEntry[]>) => void;
   'admin:update': (
     p: { userId: string; status?: UserStatus; role?: UserRole; grant?: number },
     cb: AckFn<AdminUser>,
