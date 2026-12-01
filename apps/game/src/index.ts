@@ -10,6 +10,7 @@ import { recentChat, sendChat } from './chat';
 import * as mines from './mines';
 import * as bj from './blackjack';
 import * as plinko from './plinko';
+import * as dice from './dice';
 import { Crash } from './crash';
 import { BjTable } from './bjtable';
 import { bjtStore, verify as bjtVerify } from './bjtable-db';
@@ -225,6 +226,16 @@ io.on('connection', (socket: Sock) => {
     }),
   );
   socket.on('plinko:verify', (p, cb) => handle(cb, () => plinko.verify(p?.id)));
+
+  socket.on('dice:state', (cb) => handle(cb, async () => dice.state(me.id)));
+  socket.on('dice:bet', (p, cb) =>
+    handle(cb, async () => {
+      const res = await dice.bet(me.id, p ?? {});
+      pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('dice:verify', (p, cb) => handle(cb, () => dice.verify(p?.id)));
 
   socket.on('crash:join', (cb) =>
     handle(cb, async () => {

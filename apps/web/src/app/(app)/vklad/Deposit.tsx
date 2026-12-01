@@ -165,7 +165,7 @@ function FakeCard({ name }: { name: string }) {
     <div className="relative aspect-[1.586] overflow-hidden rounded-2xl border border-gold/30 bg-[linear-gradient(135deg,#2c2d33,#16171a_60%,#2a2210)] p-5 shadow-2xl">
       <div className="pointer-events-none absolute -right-16 -top-16 size-48 rounded-full bg-gold/15 blur-2xl" />
       <div className="flex items-start justify-between">
-        <Logo className="h-6" />
+        <Logo className="h-8" />
         <span className="rounded bg-gold/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-gold">Fiktivní</span>
       </div>
       <div className="mt-5 h-8 w-11 rounded-md bg-gradient-to-br from-gold-hi to-gold-lo opacity-90" />

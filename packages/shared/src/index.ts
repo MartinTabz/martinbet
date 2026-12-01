@@ -5,6 +5,7 @@ export * from './events';
 export * from './mines';
 export * from './blackjack';
 export * from './plinko';
+export * from './dice';
 export * from './crash';
 export * from './bjtable';
 export * from './poker';

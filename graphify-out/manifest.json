@@ -78,9 +78,9 @@
     "semantic_hash": "860f081cf6b1ff4c4fccc17d708499ab"
   },
   "apps/game/src/index.ts": {
-    "mtime": 1796145631.0347824,
-    "seen": 1796146051.6148732,
-    "ast_hash": "35d8a8619e02cfde4947adc6f24a7a36",
+    "mtime": 1796150596.140719,
+    "seen": 1796150876.333689,
+    "ast_hash": "2ed59899edcce0148ef40145851d5be5",
     "semantic_hash": ""
   },
   "apps/game/src/mines.ts": {
@@ -102,9 +102,9 @@
     "semantic_hash": "2bcf1468851d4cfca2d6f1d567343563"
   },
   "apps/game/src/wallet.ts": {
-    "mtime": 1796145488.950752,
-    "seen": 1796146051.614879,
-    "ast_hash": "6eace822a4d9d9dc4f9fd37c6ff80b18",
+    "mtime": 1796150596.1409883,
+    "seen": 1796150876.333696,
+    "ast_hash": "e1fecdafeaf7d8aa364293723ff6f094",
     "semantic_hash": ""
   },
   "apps/game/tsconfig.json": {
@@ -192,9 +192,9 @@
     "semantic_hash": "5e535cfb3f7224e8dc0aedb37f72fa05"
   },
   "apps/web/src/app/(app)/ferovost/Fairness.tsx": {
-    "mtime": 1796145740.7032096,
-    "seen": 1796146051.614893,
-    "ast_hash": "535529a8109b15ebe076dc60c8f1f7d4",
+    "mtime": 1796150781.4414952,
+    "seen": 1796150876.3337119,
+    "ast_hash": "c79f2e06eeb22648719a58ad6c6edd5e",
     "semantic_hash": ""
   },
   "apps/web/src/app/(app)/ferovost/MinesVerify.tsx": {
@@ -240,9 +240,9 @@
     "semantic_hash": "ba3b313c30f7a21c34896b2cc284b539"
   },
   "apps/web/src/app/(app)/profil/Profile.tsx": {
-    "mtime": 1796145405.4468005,
-    "seen": 1796146051.614901,
-    "ast_hash": "16dee01edd48c6984ca3542bd080ba59",
+    "mtime": 1796150781.4419627,
+    "seen": 1796150876.3337228,
+    "ast_hash": "f07fb523d3b6f3670dab48493db085a7",
     "semantic_hash": ""
   },
   "apps/web/src/app/(app)/profil/page.tsx": {
@@ -252,10 +252,10 @@
     "semantic_hash": "91b3487f3761a340266d8da08e025df0"
   },
   "apps/web/src/app/(app)/vklad/Deposit.tsx": {
-    "mtime": 1795967638.04419,
-    "seen": 1796143646.88674,
-    "ast_hash": "2fb493af5a1f6f7d2c5c94391fac8fd0",
-    "semantic_hash": "2fb493af5a1f6f7d2c5c94391fac8fd0"
+    "mtime": 1796151361.3630435,
+    "seen": 1796151403.615844,
+    "ast_hash": "94f7ef43bc088d30a55b064725fb617a",
+    "semantic_hash": ""
   },
   "apps/web/src/app/(app)/vklad/page.tsx": {
     "mtime": 1795965230.0161853,
@@ -318,9 +318,9 @@
     "semantic_hash": "78983c7e2438b787993f34df92b8393c"
   },
   "apps/web/src/app/dev-preview/shell/ShellPreview.tsx": {
-    "mtime": 1796145749.3657494,
-    "seen": 1796146051.614916,
-    "ast_hash": "65deb16f57a9f8a6bd998e7c1e38ed2d",
+    "mtime": 1796151676.6520488,
+    "seen": 1796151723.106858,
+    "ast_hash": "dbdaffe6937be4554cfeff13f7a31237",
     "semantic_hash": ""
   },
   "apps/web/src/app/dev-preview/shell/page.tsx": {
@@ -474,16 +474,16 @@
     "semantic_hash": "9d0117d16bb8ee257c6873f26243e50c"
   },
   "apps/web/src/components/shell/AppShell.tsx": {
-    "mtime": 1795967477.7741685,
-    "seen": 1796143646.886761,
-    "ast_hash": "318faf661c01caf1b9aae741937d2628",
-    "semantic_hash": "318faf661c01caf1b9aae741937d2628"
+    "mtime": 1796151665.2916968,
+    "seen": 1796151723.1068952,
+    "ast_hash": "27765fb1529a62928571efcc06b0a804",
+    "semantic_hash": ""
   },
   "apps/web/src/components/shell/Chat.tsx": {
-    "mtime": 1795967670.7160182,
-    "seen": 1796143646.886762,
-    "ast_hash": "79c59238c166fc05e7dbd9d61d038235",
-    "semantic_hash": "79c59238c166fc05e7dbd9d61d038235"
+    "mtime": 1796151665.269396,
+    "seen": 1796151723.106896,
+    "ast_hash": "fec6e7409c340af6d6f5f825bb09b030",
+    "semantic_hash": ""
   },
   "apps/web/src/components/shell/GameProvider.tsx": {
     "mtime": 1795967638.043828,
@@ -492,21 +492,21 @@
     "semantic_hash": "aacaa925b8e7126000c5870ae5272480"
   },
   "apps/web/src/components/shell/Sidebar.tsx": {
-    "mtime": 1796137200.209367,
-    "seen": 1796143646.886763,
-    "ast_hash": "91e6636bbc73d58ee6f3c27280940b09",
-    "semantic_hash": "91e6636bbc73d58ee6f3c27280940b09"
+    "mtime": 1796151623.50691,
+    "seen": 1796151723.106899,
+    "ast_hash": "f116f9866dca09b9bbdc776698f90c62",
+    "semantic_hash": ""
   },
   "apps/web/src/components/shell/Topbar.tsx": {
-    "mtime": 1796145382.3845546,
-    "seen": 1796146051.614951,
-    "ast_hash": "5ca270f7cf1cf28d231152a6b0877726",
+    "mtime": 1796151637.3466594,
+    "seen": 1796151723.1069,
+    "ast_hash": "91d7eff87c02b61e481db68af9379847",
     "semantic_hash": ""
   },
   "apps/web/src/components/shell/nav.ts": {
-    "mtime": 1796145364.7720706,
-    "seen": 1796146051.6149518,
-    "ast_hash": "3fee8bc61e7eddddccc073f9e97b972b",
+    "mtime": 1796150781.4422047,
+    "seen": 1796150876.333788,
+    "ast_hash": "02b487b33d0c1c1f1587a9e7acaf2074",
     "semantic_hash": ""
   },
   "apps/web/src/components/ui/Avatar.tsx": {
@@ -522,10 +522,10 @@
     "semantic_hash": ""
   },
   "apps/web/src/components/ui/Logo.tsx": {
-    "mtime": 1795965028.1608937,
-    "seen": 1796143646.8867662,
-    "ast_hash": "e42b68fd88398d2c4fa057a34dcd2498",
-    "semantic_hash": "e42b68fd88398d2c4fa057a34dcd2498"
+    "mtime": 1796151361.362618,
+    "seen": 1796151403.615905,
+    "ast_hash": "0cd383fdfe94edc70830bcc2aa953d65",
+    "semantic_hash": ""
   },
   "apps/web/src/lib/game/actions.ts": {
     "mtime": 1795967253.7322485,
@@ -570,10 +570,10 @@
     "semantic_hash": "02c315b4e8926cbeef3c3dccffafda54"
   },
   "apps/web/src/lib/sound.ts": {
-    "mtime": 1795975733.2902668,
-    "seen": 1796143646.88677,
-    "ast_hash": "63b4b03ee0687d5937b941c04b667d58",
-    "semantic_hash": "63b4b03ee0687d5937b941c04b667d58"
+    "mtime": 1796151007.3573108,
+    "seen": 1796151112.374696,
+    "ast_hash": "ca638b8677c8cd1ccf1d182c42c2f180",
+    "semantic_hash": ""
   },
   "apps/web/src/lib/supabase/client.ts": {
     "mtime": 1795965006.6614141,
@@ -660,9 +660,9 @@
     "semantic_hash": "3198e7cdabadecfb3884074e66996229"
   },
   "packages/shared/src/events.ts": {
-    "mtime": 1796145309.768893,
-    "seen": 1796146051.614976,
-    "ast_hash": "9ec2911b27ea93ca7fd48226aac4f9cd",
+    "mtime": 1796150596.1403413,
+    "seen": 1796150876.333819,
+    "ast_hash": "5f063307658c3dd258b5f43e0e912e9b",
     "semantic_hash": ""
   },
   "packages/shared/src/fair.test.ts": {
@@ -678,9 +678,9 @@
     "semantic_hash": "da77e4635c070ad8ef21089d3f940162"
   },
   "packages/shared/src/index.ts": {
-    "mtime": 1796145309.769375,
-    "seen": 1796146051.614979,
-    "ast_hash": "7a5201a7eb3c86c7738eb842fc254ae4",
+    "mtime": 1796150596.1399813,
+    "seen": 1796150876.333822,
+    "ast_hash": "b13c09c25b662c5b5e80cc14de27538c",
     "semantic_hash": ""
   },
   "packages/shared/src/mines.ts": {
@@ -1659,6 +1659,102 @@
     "mtime": 1796148977.2657819,
     "seen": 1796149047.142688,
     "ast_hash": "f1e4d52834779fa15f99c50926a413c9",
+    "semantic_hash": ""
+  },
+  "apps/game/src/dice.ts": {
+    "mtime": 1796150615.431707,
+    "seen": 1796150876.333684,
+    "ast_hash": "704adb0d49a89623783c3ef56cabe30f",
+    "semantic_hash": ""
+  },
+  "apps/web/src/app/(app)/ferovost/DiceVerify.tsx": {
+    "mtime": 1796150781.4233575,
+    "seen": 1796150876.3337111,
+    "ast_hash": "f1f37474ecb63fce39a450cc32b8770a",
+    "semantic_hash": ""
+  },
+  "apps/web/src/app/(app)/kostky/page.tsx": {
+    "mtime": 1796150781.4181595,
+    "seen": 1796150876.333717,
+    "ast_hash": "d8ea0b2311238cae86cb8b295b85072a",
+    "semantic_hash": ""
+  },
+  "apps/web/src/app/dev-preview/kostky/Preview.tsx": {
+    "mtime": 1796150781.4216878,
+    "seen": 1796150876.333738,
+    "ast_hash": "7986517c36d3ee7bd539fede46ef087f",
+    "semantic_hash": ""
+  },
+  "apps/web/src/app/dev-preview/kostky/page.tsx": {
+    "mtime": 1796150781.419928,
+    "seen": 1796150876.333738,
+    "ast_hash": "a428cc788f62705b35a2556fbe41b85e",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/dice/Dice.tsx": {
+    "mtime": 1796151043.4535887,
+    "seen": 1796151112.374656,
+    "ast_hash": "471d3d7df7e5bb9247f475f7534fe9da",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/dice/DiceSlider.tsx": {
+    "mtime": 1796151029.7500117,
+    "seen": 1796151112.374658,
+    "ast_hash": "0d17abbe26ad107e9c1e920e4f50d37b",
+    "semantic_hash": ""
+  },
+  "packages/shared/src/dice.test.ts": {
+    "mtime": 1796150627.4090405,
+    "seen": 1796150876.333817,
+    "ast_hash": "5d1e740400df42542e4fd8c2121df499",
+    "semantic_hash": ""
+  },
+  "packages/shared/src/dice.ts": {
+    "mtime": 1796150586.964567,
+    "seen": 1796150876.3338182,
+    "ast_hash": "8d599212efe2c8b0e25227402e32f084",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261203000000_dice.sql": {
+    "mtime": 1796150615.4297166,
+    "seen": 1796150876.3338408,
+    "ast_hash": "b7043f3ddddf165cc43d9dc711883108",
+    "semantic_hash": ""
+  },
+  "scripts/gen-dice-sounds.py": {
+    "mtime": 1796151001.1986947,
+    "seen": 1796151112.374721,
+    "ast_hash": "12a34676dcbcb94695fb892f7e681475",
+    "semantic_hash": ""
+  },
+  "apps/web/public/sounds/dicelose.mp3": {
+    "mtime": 1796151002.3192818,
+    "seen": 1796151112.3748229,
+    "ast_hash": "e37d9e0896d90068d1512cf1dfe7db56",
+    "semantic_hash": ""
+  },
+  "apps/web/public/sounds/diceroll.mp3": {
+    "mtime": 1796151002.1757128,
+    "seen": 1796151112.374824,
+    "ast_hash": "d9fc1e4c6260c7ab535264d93e00bd38",
+    "semantic_hash": ""
+  },
+  "apps/web/public/sounds/dicewin.mp3": {
+    "mtime": 1796151002.2635663,
+    "seen": 1796151112.374825,
+    "ast_hash": "9ddc30578d4a8209d9df9e537dedb421",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/shell/AccountMenu.tsx": {
+    "mtime": 1796151633.965185,
+    "seen": 1796151723.106894,
+    "ast_hash": "64ed5dd6cafb14524fe7025212ca7450",
+    "semantic_hash": ""
+  },
+  "apps/web/src/components/shell/ChatBubble.tsx": {
+    "mtime": 1796151665.27381,
+    "seen": 1796151723.1068969,
+    "ast_hash": "82efbec7ba1d3096bef3858df3778e4b",
     "semantic_hash": ""
   },
   "pnpm-lock.yaml": {

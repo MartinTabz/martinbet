@@ -2,6 +2,7 @@ import type { Color } from './constants';
 import type { MinesGame, MinesState, MinesVerify } from './mines';
 import type { BjAction, BjResponse, BjState, BjVerify } from './blackjack';
 import type { PlinkoResponse, PlinkoRisk, PlinkoVerify } from './plinko';
+import type { DiceResponse, DiceSide, DiceVerify } from './dice';
 import type { CrashBetView, CrashEnd, CrashRoundView, CrashState, CrashVerify } from './crash';
 import type { BjtAction, BjtState, BjtVerify, BjtView } from './bjtable';
 import type { PokerActionType, PokerConfig, PokerHole, PokerRoom, PokerState, PokerVerify, PokerView } from './poker';
@@ -216,6 +217,9 @@ export interface ClientToServer {
   'plinko:state': (cb: AckFn<{ nextSeedHash: string }>) => void;
   'plinko:drop': (p: { bet: number; risk: PlinkoRisk; rows: number; clientSeed: string }, cb: AckFn<PlinkoResponse>) => void;
   'plinko:verify': (p: { id: number }, cb: AckFn<PlinkoVerify>) => void;
+  'dice:state': (cb: AckFn<{ nextSeedHash: string }>) => void;
+  'dice:bet': (p: { bet: number; side: DiceSide; target: number; clientSeed: string }, cb: AckFn<DiceResponse>) => void;
+  'dice:verify': (p: { id: number }, cb: AckFn<DiceVerify>) => void;
   'crash:join': (cb: AckFn<CrashState>) => void;
   'crash:leave': () => void;
   'crash:bet': (p: { amount: number; auto: number | null }, cb: AckFn<{ balance: number; bet: CrashBetView }>) => void;

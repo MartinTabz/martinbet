@@ -33,7 +33,10 @@ export type SoundName =
   | 'blackjack'
   | 'peg'
   | 'drop'
-  | 'bucket';
+  | 'bucket'
+  | 'diceroll'
+  | 'dicewin'
+  | 'dicelose';
 
 const SOUNDS: Record<SoundName, { file: string; volume: number }> = {
   tick: { file: 'tick', volume: 0.35 },
@@ -65,6 +68,9 @@ const SOUNDS: Record<SoundName, { file: string; volume: number }> = {
   peg: { file: 'peg', volume: 0.22 },
   drop: { file: 'drop', volume: 0.35 },
   bucket: { file: 'bucket', volume: 0.5 },
+  diceroll: { file: 'diceroll', volume: 0.55 },
+  dicewin: { file: 'dicewin', volume: 0.5 },
+  dicelose: { file: 'dicelose', volume: 0.45 },
 };
 
 const STORAGE_KEY = 'mb:sound';

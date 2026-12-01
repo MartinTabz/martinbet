@@ -80,6 +80,7 @@ export function Profile() {
             const minesGame = it.ref?.startsWith('mines:') ? it.ref.slice(6) : null;
             const bjGame = it.ref?.startsWith('blackjack:') ? it.ref.slice(10) : null;
             const plinkoDrop = it.ref?.startsWith('plinko:') ? it.ref.slice(7) : null;
+            const diceRoll = it.ref?.startsWith('dice:') ? it.ref.slice(5) : null;
             const crashRound = it.ref?.startsWith('crash:') ? it.ref.slice(6) : null;
             const bjtRound = it.ref?.startsWith('bjstul:') ? it.ref.slice(7) : null;
             const pokerTable = it.ref?.startsWith('poker:') ? it.ref.slice(6) : null;
@@ -112,6 +113,11 @@ export function Profile() {
                     {crashRound && (
                       <Link href={`/ferovost?crash=${crashRound}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
                         Crash #{crashRound}
+                      </Link>
+                    )}
+                    {diceRoll && (
+                      <Link href={`/ferovost?kostky=${diceRoll}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
+                        Kostky #{diceRoll}
                       </Link>
                     )}
                     {plinkoDrop && (

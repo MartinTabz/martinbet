@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
-import { SendHorizontal, MessageCircle } from 'lucide-react';
+import { SendHorizontal, MessageCircle, X } from 'lucide-react';
 import { CHAT_MAX_LENGTH, CHAT_TTL_MS, type ChatMessage } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
 import { useGame } from '@/lib/game/store';
@@ -11,7 +11,8 @@ import { play } from '@/lib/sound';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
 
-export function Chat() {
+/** Room chat. `onClose` adds a close button (the floating chat on mobile). */
+export function Chat({ onClose, className }: { onClose?: () => void; className?: string }) {
   const all = useGame((s) => s.chat) ?? [];
   const meId = useGame((s) => s.me?.id);
   const online = useGame((s) => s.online);
@@ -54,7 +55,7 @@ export function Chat() {
   }
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-bg/60" aria-label="Chat">
+    <section className={clsx('flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-bg/60', className)} aria-label="Chat">
       <header className="flex items-center justify-between border-b border-line px-3 py-2.5">
         <h2 className="flex items-center gap-2 text-sm font-bold">
           <MessageCircle className="size-4 text-gold" /> Chat
@@ -62,6 +63,16 @@ export function Chat() {
         <span className="flex items-center gap-1.5 text-xs font-semibold text-muted">
           <span className={clsx('size-2 rounded-full', status === 'online' ? 'bg-green' : status === 'connecting' ? 'bg-gold' : 'bg-red')} />
           {status === 'online' ? `${online} online` : status === 'connecting' ? 'Připojuji…' : 'Odpojeno'}
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Zavřít chat"
+              className="-my-1 -mr-1.5 ml-1.5 grid size-8 place-items-center rounded-lg text-muted transition-colors hover:bg-raised hover:text-fg"
+            >
+              <X className="size-4" />
+            </button>
+          )}
         </span>
       </header>
 

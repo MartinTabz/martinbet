@@ -30,12 +30,28 @@ function Item({ href, label, icon: Icon, soon, onNavigate }: { href: string; lab
   );
 }
 
-export function Sidebar({ isAdmin, onNavigate, showLogo = true }: { isAdmin: boolean; onNavigate?: () => void; showLogo?: boolean }) {
+/**
+ * Game links, then (optionally) the account box and the chat. On desktop the account links live in
+ * the dropdown under the name in the top bar; on mobile the chat is the floating bubble.
+ */
+export function Sidebar({
+  isAdmin,
+  onNavigate,
+  showLogo = true,
+  showAccount = true,
+  showChat = true,
+}: {
+  isAdmin: boolean;
+  onNavigate?: () => void;
+  showLogo?: boolean;
+  showAccount?: boolean;
+  showChat?: boolean;
+}) {
   return (
     <nav className="flex h-full flex-col gap-3 p-3">
       {showLogo && (
         <Link href="/" onClick={onNavigate} className="flex h-10 items-center px-2" aria-label="MartinBet – domů">
-          <Logo className="h-6" />
+          <Logo className="h-8" />
         </Link>
       )}
 
@@ -45,14 +61,16 @@ export function Sidebar({ isAdmin, onNavigate, showLogo = true }: { isAdmin: boo
         ))}
       </div>
 
-      <div className="space-y-0.5 rounded-xl border border-line bg-card/60 p-1">
-        {NAV_ACCOUNT.map((n) => (
-          <Item key={n.href} {...n} onNavigate={onNavigate} />
-        ))}
-        {isAdmin && <Item {...NAV_ADMIN} onNavigate={onNavigate} />}
-      </div>
+      {showAccount && (
+        <div className="space-y-0.5 rounded-xl border border-line bg-card/60 p-1">
+          {NAV_ACCOUNT.map((n) => (
+            <Item key={n.href} {...n} onNavigate={onNavigate} />
+          ))}
+          {isAdmin && <Item {...NAV_ADMIN} onNavigate={onNavigate} />}
+        </div>
+      )}
 
-      <Chat />
+      {showChat && <Chat />}
     </nav>
   );
 }

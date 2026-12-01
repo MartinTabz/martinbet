@@ -11,6 +11,7 @@ import { DOT } from '@/components/roulette/History';
 import { MinesVerify } from './MinesVerify';
 import { BjVerify } from './BjVerify';
 import { PlinkoVerify } from './PlinkoVerify';
+import { DiceVerify } from './DiceVerify';
 import { CrashVerify } from './CrashVerify';
 import { BjtVerify } from './BjtVerify';
 import { PokerVerify } from './PokerVerify';
@@ -59,6 +60,7 @@ export function Fairness() {
   const minesId = Number(params.get('mines'));
   const bjId = Number(params.get('blackjack'));
   const plinkoId = Number(params.get('plinko'));
+  const diceId = Number(params.get('kostky'));
   const crashId = Number(params.get('crash'));
   const bjtId = Number(params.get('bjstul'));
   const pokerId = Number(params.get('poker'));
@@ -81,6 +83,12 @@ export function Fairness() {
         <div className="card p-5 sm:p-6">
           <h2 className="mb-3 text-lg font-bold">Ověřit kolo Crash</h2>
           <CrashVerify id={crashId} />
+        </div>
+      )}
+      {diceId > 0 && (
+        <div className="card p-5 sm:p-6">
+          <h2 className="mb-3 text-lg font-bold">Ověřit hru Kostky</h2>
+          <DiceVerify id={diceId} />
         </div>
       )}
       {plinkoId > 0 && (

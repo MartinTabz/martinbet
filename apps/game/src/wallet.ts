@@ -73,6 +73,8 @@ export async function stats(userId: string): Promise<MyStats> {
       union all
       select bet, payout from public.plinko_drops where user_id = ${userId}
       union all
+      select bet, payout from public.dice_rolls where user_id = ${userId}
+      union all
       select amount, payout from public.crash_bets where user_id = ${userId} and payout is not null
       union all
       select total_bet, payout from public.blackjack_bets where user_id = ${userId} and payout is not null

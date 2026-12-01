@@ -1,50 +1,47 @@
 # Graph Report - martinbet  (2026-12-01)
 
 ## Corpus Check
-- 247 files · ~128,898 words
+- 260 files · ~136,320 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 4, .example 2, .css 1)
 
 ## Summary
-- 2118 nodes · 4840 edges · 140 communities (98 shown, 42 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 101 edges (avg confidence: 0.86)
+- 2247 nodes · 5209 edges · 140 communities (98 shown, 42 thin omitted)
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 102 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ca98fb7b`
+- Built from commit: `6ea7a765`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- shared/src/blackjack.ts
+- game/src/crash.ts
 - FakeStore
 - game/src/blackjack.ts
-- sound.ts
+- PokerRooms
 - BjTable.tsx
-- Plinko Game
-- Crash Game Server & Seed Chains
-- clsx
+- Plinko.tsx
+- drandUrl
 - Web Dependencies
 - Game Server Dependencies
-- Fairness.tsx
+- Mines.tsx
 - Shared/Game TS Config
-- events.ts
-- Roulette Round Lifecycle
+- BjtVerify.tsx
 - Docker Compose Deploy
 - Web TS Config
 - game/src/index.ts
 - 20261129000000_init.sql
 - Shared Package Manifest
 - Provably Fair Design Docs
-- BetBoard.tsx
 - Deploy & Decisions Docs
 - Auth & Infra Plan Docs
 - Monorepo Scripts
-- useGame
+- play
 - Project Overview Docs
-- roulette.ts
-- Roulette.tsx
-- sql
+- fair.test.ts
+- useGame
+- events.ts
 - Blackjack Table Arch Docs
 - healthcheck
 - Admin.tsx
@@ -53,7 +50,7 @@
 - pnpm Workspace
 - Refund & Recovery Model
 - Game Deploy Script
-- Blackjack.tsx
+- Dice.tsx
 - Bundle optimizer
 - Animation Audit Playbook
 - BjTable
@@ -83,19 +80,19 @@
 - Test Environments
 - Type Testing
 - Commands
-- scripts
+- Crash.tsx
 - Snapshot Testing
 - Lifecycle Hooks
 - game/src/bjtable.ts
 - next
-- sync_tailwind_docs.py
+- gen-dice-sounds.py
 - Projects
 - Concurrency & Parallelism
 - dependencies
-- PokerRooms
+- Blackjack.tsx
 - Kč + Texas Hold'em poker – plán
 - Health check patterns for common services
-- poker-db.ts
+- clsx
 - src/proxy.ts
 - poker/Preview.tsx
 - Verification Runbook for Generated Compose Files
@@ -107,7 +104,6 @@
 - Test Context & Fixtures
 - UserError
 - Reporters
-- chain.ts
 - Benchmarking (v5)
 - login/page.tsx
 - interface
@@ -115,6 +111,8 @@
 - game/tsconfig.json
 - shared/tsconfig.json
 - Supabase Postgres Best Practices
+- game/src/dice.ts
+- PokerVerify.tsx
 - app/layout.tsx
 - verify-compose.sh
 - advanced-full-text-search.md
@@ -152,19 +150,21 @@
 - gotchas.md
 - GENERATION.md
 - CLAUDE.md
-- shared/src/index.ts
+- poker-db.ts
+- Deposit.tsx
+- scripts
 
 ## God Nodes (most connected - your core abstractions)
-1. `play()` - 85 edges
-2. `useGame` - 80 edges
-3. `UserError` - 53 edges
-4. `sql` - 53 edges
-5. `next` - 50 edges
-6. `react` - 49 edges
-7. `clsx` - 45 edges
-8. `Card` - 39 edges
-9. `martins()` - 39 edges
-10. `lucide-react` - 39 edges
+1. `play()` - 102 edges
+2. `useGame` - 89 edges
+3. `UserError` - 57 edges
+4. `sql` - 56 edges
+5. `react` - 55 edges
+6. `next` - 54 edges
+7. `clsx` - 51 edges
+8. `lucide-react` - 43 edges
+9. `Card` - 39 edges
+10. `martins()` - 39 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `apps/game – Node.js + Socket.IO game server` --semantically_similar_to--> `game server (Node.js, Docker on Hostinger VPS, game.martinbet.lol)`  [INFERRED] [semantically similar]
@@ -175,8 +175,8 @@
   apps/game/src/poker-db.ts → packages/shared/src/poker.ts
 - `setup()` --indirect_call--> `cardFromIndex()`  [INFERRED]
   apps/game/src/bjtable.test.ts → packages/shared/src/blackjack.ts
-- `verify()` --indirect_call--> `cardFromIndex()`  [INFERRED]
-  apps/game/src/bjtable-db.ts → packages/shared/src/blackjack.ts
+- `submit()` --indirect_call--> `parseMartin()`  [INFERRED]
+  apps/web/src/components/poker/CreateRoomDialog.tsx → packages/shared/src/money.ts
 
 ## Import Cycles
 - None detected.
@@ -189,37 +189,33 @@
 
 ## Communities (140 total, 42 thin omitted)
 
-### Community 0 - "shared/src/blackjack.ts"
-Cohesion: 0.20
-Nodes (21): Game, BjtVerify(), CardChip(), RESULT, BjVerify(), CardChip(), bjtDealtCards(), bjtMessage() (+13 more)
+### Community 0 - "game/src/crash.ts"
+Cohesion: 0.09
+Nodes (23): ChainGame, ChainSeed, createChain(), seedAt(), seedFor(), sha(), takeNextSeed(), Bet (+15 more)
 
 ### Community 1 - "FakeStore"
-Cohesion: 0.18
-Nodes (4): BjtSettleBet, deckOf(), FakeStore, setup()
+Cohesion: 0.20
+Nodes (3): deckOf(), FakeStore, setup()
 
 ### Community 2 - "game/src/blackjack.ts"
-Cohesion: 0.19
-Nodes (24): action(), advance(), afterPeek(), debit(), draw(), endOnBlackjack(), finishIfDone(), games (+16 more)
+Cohesion: 0.22
+Nodes (21): action(), advance(), afterPeek(), debit(), draw(), endOnBlackjack(), finishIfDone(), games (+13 more)
 
-### Community 3 - "sound.ts"
-Cohesion: 0.10
-Nodes (28): dynamic, metadata, WaitingPage(), PlinkoIcon(), AppShell(), Chat(), send(), time() (+20 more)
+### Community 3 - "PokerRooms"
+Cohesion: 0.15
+Nodes (6): main(), poker, pokerRoom(), pushLobby(), cancelOpenHands(), PokerRooms
 
 ### Community 4 - "BjTable.tsx"
-Cohesion: 0.10
-Nodes (43): BlackjackTablePage(), metadata, Page(), base(), c(), frozen(), hand(), loop() (+35 more)
+Cohesion: 0.08
+Nodes (51): BlackjackTablePage(), metadata, Page(), base(), c(), frozen(), hand(), loop() (+43 more)
 
-### Community 5 - "Plinko Game"
+### Community 5 - "Plinko.tsx"
 Cohesion: 0.07
-Nodes (45): drop(), nextSeed(), nextSeeds, queues, settle(), sha(), state(), verify() (+37 more)
+Nodes (53): drop(), nextSeed(), nextSeeds, queues, settle(), sha(), state(), verify() (+45 more)
 
-### Community 6 - "Crash Game Server & Seed Chains"
-Cohesion: 0.06
-Nodes (57): Bet, Crash, CrashEvents, insertBet(), publicBet(), Round, settleAbandoned(), sleep() (+49 more)
-
-### Community 7 - "clsx"
-Cohesion: 0.20
-Nodes (15): MinesVerify(), metadata, MinesPage(), BombIcon(), GemIcon(), BOARD, load(), Mines() (+7 more)
+### Community 6 - "drandUrl"
+Cohesion: 0.53
+Nodes (5): fetchDrand(), sleep(), DRAND, drandRoundTime(), drandUrl()
 
 ### Community 8 - "Web Dependencies"
 Cohesion: 0.16
@@ -229,21 +225,17 @@ Nodes (16): devDependencies, tailwindcss@^4.3.5, @tailwindcss/postcss@^4.3.5, @t
 Cohesion: 0.08
 Nodes (32): dependencies, jose@^6.2.18, @martinbet/shared@workspace:*, postgres@^4.1.1, socket.io@^4.8.4, zod@^4.6.7, devDependencies, esbuild@^0.27.0 (+24 more)
 
-### Community 10 - "Fairness.tsx"
+### Community 10 - "Mines.tsx"
 Cohesion: 0.05
-Nodes (68): fetchDrand(), sleep(), cashout(), Game, games, nextSeed(), nextSeeds, persist() (+60 more)
+Nodes (69): cashout(), Game, games, nextSeed(), nextSeeds, persist(), pgArray(), restore() (+61 more)
 
 ### Community 11 - "Shared/Game TS Config"
 Cohesion: 0.14
 Nodes (13): compilerOptions, esModuleInterop, isolatedModules, lib, module, moduleResolution, noEmit, noUncheckedIndexedAccess (+5 more)
 
-### Community 12 - "events.ts"
-Cohesion: 0.12
-Nodes (26): Queued, PokerStore, BjtAction, BjtVerify, BjAction, BjResponse, BjState, CrashState (+18 more)
-
-### Community 13 - "Roulette Round Lifecycle"
-Cohesion: 0.19
-Nodes (4): Roulette, RouletteEvents, sleep(), RoundView
+### Community 12 - "BjtVerify.tsx"
+Cohesion: 0.17
+Nodes (19): json(), verify(), restore(), verify(), BjtVerify(), CardChip(), RESULT, BjVerify() (+11 more)
 
 ### Community 14 - "Docker Compose Deploy"
 Cohesion: 0.10
@@ -254,12 +246,12 @@ Cohesion: 0.11
 Nodes (18): compilerOptions, allowJs, esModuleInterop, incremental, isolatedModules, jsx, lib, module (+10 more)
 
 ### Community 16 - "game/src/index.ts"
-Cohesion: 0.09
-Nodes (21): jwks, loadMe(), verifyToken(), env, bjt, crash, errorText(), handle() (+13 more)
+Cohesion: 0.08
+Nodes (28): jwks, loadMe(), verifyToken(), bjtStore, lastSent, recentChat(), Row, sendChat() (+20 more)
 
 ### Community 17 - "20261129000000_init.sql"
-Cohesion: 0.07
-Nodes (42): ledger_deposit_idx, ledger_user_idx, on_auth_user_created, on_auth_user_updated, public.handle_new_user(), public.handle_user_updated(), public.ledger, public.profiles (+34 more)
+Cohesion: 0.06
+Nodes (44): ledger_deposit_idx, ledger_user_idx, on_auth_user_created, on_auth_user_updated, public.handle_new_user(), public.handle_user_updated(), public.ledger, public.profiles (+36 more)
 
 ### Community 18 - "Shared Package Manifest"
 Cohesion: 0.15
@@ -268,10 +260,6 @@ Nodes (15): devDependencies, @types/node@^24, typescript@5.9.3, vitest@^5.1.2, e
 ### Community 19 - "Provably Fair Design Docs"
 Cohesion: 0.18
 Nodes (14): Blackjack seed chain (seed_chains.game = 'blackjack') + drand, Card derivation: floor(f(n)×52) from HMAC_SHA256(serverSeed, drand-roundId:i), Blackjack table fairness check (/ferovost?bjstul=ID), DB tables (profiles, wallets, ledger, seed_chains, roulette_rounds, roulette_bets), drand public randomness beacon (League of Entropy), SHA256 hash chain commit (seeds used backwards, terminal hash published), Roulette payouts & 6.67% house edge (red/black 2×, green 14×), Milestones (foundation → accounts → roulette server/UI → fairness → polish → Mines) (+6 more)
-
-### Community 20 - "BetBoard.tsx"
-Cohesion: 0.09
-Nodes (37): metadata, ProfilePage(), Profile(), Stat(), Players(), BetBoard(), bet(), CHIPS (+29 more)
 
 ### Community 21 - "Deploy & Decisions Docs"
 Cohesion: 0.18
@@ -285,25 +273,25 @@ Nodes (9): Closed login: Discord via Supabase Auth + admin approval (pending), g
 Cohesion: 0.18
 Nodes (10): name, packageManager, private, scripts, build, deploy:game, dev:game, dev:web (+2 more)
 
-### Community 24 - "useGame"
+### Community 24 - "play"
 Cohesion: 0.10
-Nodes (40): metadata, PokerRoomPage(), ActionBar(), Center(), Info(), Modal, MyControls(), myTurnOf() (+32 more)
+Nodes (45): metadata, PokerRoomPage(), ActionBar(), BuyInDialog(), Center(), Info(), Modal, MyControls() (+37 more)
 
 ### Community 25 - "Project Overview Docs"
 Cohesion: 0.24
 Nodes (8): Martin currency (bigint cents, Czech pluralization), MartinBet project plan, pnpm monorepo (apps/web, apps/game, packages/shared), web (Next.js on Vercel, martinbet.lol), Web pages (/, /login, /profil, /ferovost, /admin), apps/web – Next.js UI on Vercel, MartinBet (README), packages/shared – shared types, provably fair logic, Martin formatting
 
-### Community 26 - "roulette.ts"
-Cohesion: 0.23
-Nodes (11): BetError, Round, GameStore, Color, BetView, FairRound, FinishedRound, HistoryItem (+3 more)
+### Community 26 - "fair.test.ts"
+Cohesion: 0.12
+Nodes (15): BetError, Roulette, RouletteEvents, Round, sleep(), GameStore, Color, BetView (+7 more)
 
-### Community 27 - "Roulette.tsx"
-Cohesion: 0.17
-Nodes (13): HomePage(), metadata, Page(), LINES, NAMES, ShellPreview(), History(), Roulette() (+5 more)
+### Community 27 - "useGame"
+Cohesion: 0.09
+Nodes (33): HomePage(), metadata, metadata, ProfilePage(), Profile(), REASON, Stat(), Page() (+25 more)
 
-### Community 28 - "sql"
-Cohesion: 0.10
-Nodes (30): lastSent, recentChat(), Row, sendChat(), toMessage(), sql, Sql, Tx (+22 more)
+### Community 28 - "events.ts"
+Cohesion: 0.11
+Nodes (27): sql, adminUpdate(), adminUsers(), allowlist(), allowlistAdd(), allowlistRemove(), chains(), deposit() (+19 more)
 
 ### Community 29 - "Blackjack Table Arch Docs"
 Cohesion: 0.29
@@ -314,12 +302,12 @@ Cohesion: 0.06
 Nodes (37): context, dockerfile, condition, healthcheck, image, restart, volumes, condition (+29 more)
 
 ### Community 31 - "Admin.tsx"
-Cohesion: 0.14
-Nodes (16): Admin(), Balance(), BalanceDialog(), IconAction(), Patch, PRESETS, STATUS, StatusBadge() (+8 more)
+Cohesion: 0.15
+Nodes (12): Admin(), Balance(), BalanceDialog(), IconAction(), Patch, PRESETS, STATUS, StatusBadge() (+4 more)
 
 ### Community 32 - "shared/src/poker.ts"
 Cohesion: 0.11
-Nodes (36): Suit, canAct(), clockwise(), evaluatePoker(), hi(), live(), needsAction(), nextToAct() (+28 more)
+Nodes (38): Suit, canAct(), clockwise(), evaluatePoker(), hi(), live(), needsAction(), nextToAct() (+30 more)
 
 ### Community 33 - "Blackjack Table Rules"
 Cohesion: 0.33
@@ -329,9 +317,9 @@ Nodes (6): 10 s per decision, auto Stand on timeout, Round opened by first bet +
 Cohesion: 0.40
 Nodes (4): allowBuilds, esbuild, minimumReleaseAgeExclude, packages
 
-### Community 39 - "Blackjack.tsx"
-Cohesion: 0.13
-Nodes (24): BlackjackPage(), metadata, Deposit(), pay(), FakeCard(), DepositPage(), metadata, ActionButton() (+16 more)
+### Community 39 - "Dice.tsx"
+Cohesion: 0.06
+Nodes (26): DicePage(), metadata, AutoRule, Dice(), auto(), landSound(), manual(), onMain() (+18 more)
 
 ### Community 40 - "Bundle optimizer"
 Cohesion: 0.08
@@ -343,15 +331,15 @@ Nodes (22): 1. Purpose & frequency, 2. Easing & duration, 3. Physicality & origi
 
 ### Community 42 - "BjTable"
 Cohesion: 0.13
-Nodes (5): BjTable, BjtEvents, BjtStore, sleep(), bjtTotal()
+Nodes (6): BjTable, BjtEvents, BjtStore, sleep(), UserError, bjtTotal()
 
 ### Community 43 - "game/src/poker.ts"
-Cohesion: 0.16
-Nodes (18): ACTIONS, Hand, PokerHandPlayer, PokerSeatRow, Seat, [A, B, C], CONFIG, U (+10 more)
+Cohesion: 0.13
+Nodes (16): ACTIONS, Hand, PokerEvents, PokerSeatRow, Seat, PokerStore, PublicUser, PkHand (+8 more)
 
 ### Community 44 - "shared/src/index.ts"
-Cohesion: 0.12
-Nodes (24): Face(), PlayingCard(), CHIP, Chip(), Chips(), chips(), seatSpot(), slotOf() (+16 more)
+Cohesion: 0.13
+Nodes (23): Face(), PlayingCard(), CHIP, Chip(), Chips(), chips(), slotOf(), Spot (+15 more)
 
 ### Community 46 - "Common Compose Mistakes: Before and After"
 Cohesion: 0.09
@@ -382,8 +370,8 @@ Cohesion: 0.10
 Nodes (20): Async Tests, Basic Test, Benchmarks (v5), Concurrent Tests, Custom Test with Fixtures, Failing Tests, Focus Tests, Key Points (+12 more)
 
 ### Community 53 - "Lobby.tsx"
-Cohesion: 0.15
-Nodes (18): metadata, PokerLobbyPage(), CreateRoomDialog(), submit(), Field(), CurrencyBadge(), Lobby(), MiniTable() (+10 more)
+Cohesion: 0.18
+Nodes (16): metadata, PokerLobbyPage(), CreateRoomDialog(), submit(), Field(), CurrencyBadge(), seatSpot(), Lobby() (+8 more)
 
 ### Community 54 - "Expect API"
 Cohesion: 0.11
@@ -410,15 +398,15 @@ Cohesion: 0.11
 Nodes (17): Basic Usage, Concurrent Suites, Describe API, describe.each, describe.for, Focus Suites, Hooks in Suites, Key Points (+9 more)
 
 ### Community 60 - ".playHand"
-Cohesion: 0.15
-Nodes (4): PokerEvents, PokerStore, sleep(), PokerConfig
+Cohesion: 0.24
+Nodes (3): PokerStore, sleep(), PokerConfig
 
 ### Community 61 - "Changelog"
 Cohesion: 0.12
 Nodes (16): [1.2.0](https://github.com/supabase/agent-skills/compare/v1.1.1...v1.2.0) (2026-06-02), [1.3.0](https://github.com/supabase/agent-skills/compare/v1.2.0...v1.3.0) (2026-06-05), [1.4.0](https://github.com/supabase/agent-skills/compare/v1.3.0...v1.4.0) (2026-07-10), [1.5.0](https://github.com/supabase/agent-skills/compare/supabase-postgres-best-practices-v1.4.0...supabase-postgres-best-practices-v1.5.0) (2026-07-30), [1.6.0](https://github.com/supabase/agent-skills/compare/supabase-postgres-best-practices-v1.5.0...supabase-postgres-best-practices-v1.6.0) (2026-07-30), Bug Fixes, Bug Fixes, Bug Fixes (+8 more)
 
 ### Community 62 - "vitest/SKILL.md"
-Cohesion: 0.25
+Cohesion: 0.21
 Nodes (3): Advanced, Core, Features
 
 ### Community 63 - "Test Filtering"
@@ -445,12 +433,12 @@ Nodes (16): assertType, Branded Types, Configuration, Equality vs Matching, expe
 Cohesion: 0.12
 Nodes (16): Command Line Interface, Commands, Common Options, Key Points, Package.json Scripts, Sharding for CI, `vitest`, `vitest bench` (+8 more)
 
-### Community 69 - "scripts"
-Cohesion: 0.40
-Nodes (5): scripts, build, dev, start, typecheck
+### Community 69 - "Crash.tsx"
+Cohesion: 0.07
+Nodes (64): CrashPage(), metadata, CrashVerify(), Page(), NAMES, Preview(), sleep(), user() (+56 more)
 
 ### Community 70 - "Snapshot Testing"
-Cohesion: 0.12
+Cohesion: 0.13
 Nodes (15): Basic Snapshot, Concurrent Test Snapshots, Custom Serializers, Custom Snapshot Matchers (4.1+), Error Snapshots, File Snapshots, Inline Snapshots, Key Points (+7 more)
 
 ### Community 71 - "Lifecycle Hooks"
@@ -458,16 +446,16 @@ Cohesion: 0.13
 Nodes (14): Around Hooks, aroundAll, Basic Hooks, Cleanup Return Pattern, Concurrent Test Hooks, Extended Test Hooks, Hook Execution Order, Hook Timeout (+6 more)
 
 ### Community 72 - "game/src/bjtable.ts"
-Cohesion: 0.11
-Nodes (30): ACTIONS, bjtStore, json(), verify(), Play, Round, Seat, A (+22 more)
+Cohesion: 0.14
+Nodes (26): ACTIONS, BjtSettleBet, Play, Round, Seat, A, B, C (+18 more)
 
 ### Community 73 - "next"
 Cohesion: 0.20
 Nodes (12): nextConfig, Allowlist(), AdminPage(), metadata, AppLayout(), GET(), POST(), RoomLayout() (+4 more)
 
-### Community 74 - "sync_tailwind_docs.py"
-Cohesion: 0.29
-Nodes (5): clone_repo(), main(), run(), update_repo(), write_source_file()
+### Community 74 - "gen-dice-sounds.py"
+Cohesion: 0.13
+Nodes (14): clone_repo(), main(), run(), update_repo(), write_source_file(), add(), bell(), clack() (+6 more)
 
 ### Community 75 - "Projects"
 Cohesion: 0.14
@@ -481,9 +469,9 @@ Nodes (14): Bail on Failure, CI Example (GitHub Actions), Concurrency & Parallel
 Cohesion: 0.14
 Nodes (14): dependencies, clsx@^2.1.1, lucide-react@^1.84.0, @martinbet/shared@workspace:*, next@16.4.6, react@19.3.1, react-dom@19.3.1, socket.io-client@^4.8.4 (+6 more)
 
-### Community 78 - "PokerRooms"
-Cohesion: 0.22
-Nodes (3): main(), cancelOpenHands(), PokerRooms
+### Community 78 - "Blackjack.tsx"
+Cohesion: 0.10
+Nodes (34): Game, BlackjackPage(), metadata, ActionButton(), applyEvent(), Blackjack(), act(), animate() (+26 more)
 
 ### Community 79 - "Kč + Texas Hold'em poker – plán"
 Cohesion: 0.15
@@ -493,9 +481,9 @@ Nodes (12): 1. Druhá měna „Kč“, 2. Poker – pravidla, 3. Místnosti, 4. 
 Cohesion: 0.17
 Nodes (11): depends_on conditions, Elasticsearch, Health check patterns for common services, Init containers pattern, MongoDB, MySQL / MariaDB, PostgreSQL, RabbitMQ (+3 more)
 
-### Community 81 - "poker-db.ts"
-Cohesion: 0.21
-Nodes (9): closeTable(), col(), createTable(), json(), loadTables(), pokerStore, TableRow, toConfig() (+1 more)
+### Community 81 - "clsx"
+Cohesion: 0.10
+Nodes (32): dynamic, metadata, WaitingPage(), PlinkoIcon(), AccountMenu(), AppShell(), Chat(), send() (+24 more)
 
 ### Community 82 - "src/proxy.ts"
 Cohesion: 0.21
@@ -534,16 +522,12 @@ Cohesion: 0.20
 Nodes (10): Built-in Context, Composing & Hooks, Custom Fixtures — Builder Pattern (4.1+, recommended), Fixture Options, Fixture Scopes (3.2+), Injected Fixtures (per-project values), Key Points, Object Syntax (Playwright-compatible) (+2 more)
 
 ### Community 91 - "UserError"
-Cohesion: 0.17
-Nodes (5): FakeStore, setup(), act(), until(), pkCollected()
+Cohesion: 0.12
+Nodes (9): PokerHandPlayer, [A, B, C], CONFIG, FakeStore, setup(), act(), until(), U (+1 more)
 
 ### Community 92 - "Reporters"
 Cohesion: 0.22
 Nodes (8): Blob & Merge (CI/sharding), Built-in Reporters, Default Selection, HTML Report (v5 paths), JUnit Templating, Key Points, Output Files, Reporters
-
-### Community 93 - "chain.ts"
-Cohesion: 0.39
-Nodes (7): ChainGame, ChainSeed, createChain(), seedAt(), seedFor(), sha(), takeNextSeed()
 
 ### Community 94 - "Benchmarking (v5)"
 Cohesion: 0.25
@@ -573,33 +557,49 @@ Nodes (6): compilerOptions, lib, types, extends, include, ../../tsconfig.base.js
 Cohesion: 0.33
 Nodes (5): How to Use, References, Rule Categories by Priority, Supabase Postgres Best Practices, When to Apply
 
+### Community 101 - "game/src/dice.ts"
+Cohesion: 0.08
+Nodes (43): bet(), nextSeed(), nextSeeds, queues, settle(), sha(), state(), verify() (+35 more)
+
+### Community 102 - "PokerVerify.tsx"
+Cohesion: 0.40
+Nodes (5): PokerVerify(), same(), pokerDeal(), pokerDeck(), pokerMessage()
+
 ### Community 103 - "app/layout.tsx"
 Cohesion: 0.33
 Nodes (3): metadata, montserrat, viewport
 
-### Community 142 - "shared/src/index.ts"
-Cohesion: 0.20
-Nodes (14): REASON, Step, LABEL, RiskPicker(), TrackSlider(), NAME, GameSocket, request() (+6 more)
+### Community 142 - "poker-db.ts"
+Cohesion: 0.21
+Nodes (9): closeTable(), col(), createTable(), json(), loadTables(), pokerStore, TableRow, toConfig() (+1 more)
+
+### Community 149 - "Deposit.tsx"
+Cohesion: 0.24
+Nodes (6): Deposit(), pay(), FakeCard(), Step, DepositPage(), metadata
+
+### Community 151 - "scripts"
+Cohesion: 0.40
+Nodes (5): scripts, build, dev, start, typecheck
 
 ## Knowledge Gaps
 - **16 isolated node(s):** `../../tsconfig.base.json`, `../../tsconfig.base.json`, `Roulette payouts & 6.67% house edge (red/black 2×, green 14×)`, `Milestones (foundation → accounts → roulette server/UI → fairness → polish → Mines)`, `RLS: browser read-only, writes only by game server / admin actions` (+11 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 864 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 900 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **42 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `useGame` connect `useGame` to `shared/src/blackjack.ts`, `sound.ts`, `BjTable.tsx`, `Plinko Game`, `Crash Game Server & Seed Chains`, `clsx`, `Blackjack.tsx`, `next`, `Fairness.tsx`, `shared/src/index.ts`, `shared/src/index.ts`, `poker/Preview.tsx`, `BetBoard.tsx`, `Lobby.tsx`, `Roulette.tsx`, `Admin.tsx`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+- **Why does `next` connect `next` to `BjTable.tsx`, `Plinko.tsx`, `Web Dependencies`, `Mines.tsx`, `Deposit.tsx`, `play`, `useGame`, `Admin.tsx`, `Dice.tsx`, `Lobby.tsx`, `Crash.tsx`, `dependencies`, `Blackjack.tsx`, `clsx`, `src/proxy.ts`, `poker/Preview.tsx`, `login/page.tsx`, `game/src/dice.ts`, `app/layout.tsx`?**
+  _High betweenness centrality (0.023) - this node is a cross-community bridge._
 - **What connects `../../tsconfig.base.json`, `../../tsconfig.base.json`, `Roulette payouts & 6.67% house edge (red/black 2×, green 14×)` to the rest of the system?**
   _16 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `sound.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.1006006006006006 - nodes in this community are weakly interconnected._
-- **Why does `next` connect `next` to `sound.ts`, `BjTable.tsx`, `Plinko Game`, `Crash Game Server & Seed Chains`, `clsx`, `Web Dependencies`, `Fairness.tsx`, `shared/src/index.ts`, `BetBoard.tsx`, `useGame`, `Roulette.tsx`, `Admin.tsx`, `Blackjack.tsx`, `Lobby.tsx`, `dependencies`, `src/proxy.ts`, `poker/Preview.tsx`, `login/page.tsx`, `app/layout.tsx`?**
-  _High betweenness centrality (0.018) - this node is a cross-community bridge._
-- **Should `BjTable.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.10105580693815988 - nodes in this community are weakly interconnected._
-- **Why does `play()` connect `Blackjack.tsx` to `sound.ts`, `BjTable.tsx`, `Plinko Game`, `Crash Game Server & Seed Chains`, `clsx`, `shared/src/index.ts`, `BetBoard.tsx`, `Lobby.tsx`, `useGame`, `Roulette.tsx`?**
+- **Should `game/src/crash.ts` be split into smaller, more focused modules?**
+  _Cohesion score 0.08503401360544217 - nodes in this community are weakly interconnected._
+- **Why does `UserError` connect `BjTable` to `game/src/crash.ts`, `FakeStore`, `game/src/blackjack.ts`, `PokerRooms`, `Crash.tsx`, `game/src/dice.ts`, `Plinko.tsx`, `game/src/bjtable.ts`, `Mines.tsx`, `game/src/poker.ts`, `BjtVerify.tsx`, `PokerTable`, `poker-db.ts`, `game/src/index.ts`, `UserError`, `events.ts`?**
   _High betweenness centrality (0.015) - this node is a cross-community bridge._
-- **Should `Plinko Game` be split into smaller, more focused modules?**
-  _Cohesion score 0.07088989441930618 - nodes in this community are weakly interconnected._
+- **Should `BjTable.tsx` be split into smaller, more focused modules?**
+  _Cohesion score 0.08087431693989071 - nodes in this community are weakly interconnected._
+- **Why does `useGame` connect `useGame` to `BjTable.tsx`, `game/src/dice.ts`, `Crash.tsx`, `Plinko.tsx`, `PokerVerify.tsx`, `next`, `Mines.tsx`, `Dice.tsx`, `BjtVerify.tsx`, `shared/src/index.ts`, `Blackjack.tsx`, `clsx`, `poker/Preview.tsx`, `Deposit.tsx`, `Lobby.tsx`, `play`, `Admin.tsx`?**
+  _High betweenness centrality (0.014) - this node is a cross-community bridge._
+- **Should `Plinko.tsx` be split into smaller, more focused modules?**
+  _Cohesion score 0.07086197778952935 - nodes in this community are weakly interconnected._

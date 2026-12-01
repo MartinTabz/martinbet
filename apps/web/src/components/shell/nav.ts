@@ -1,5 +1,5 @@
 import { PlinkoIcon } from '@/components/plinko/PlinkoIcon';
-import { CircleDot, Bomb, Spade, Wallet, ShieldCheck, User, Crown, TrendingUp, Users, Club } from 'lucide-react';
+import { CircleDot, Bomb, Spade, Wallet, ShieldCheck, User, Crown, TrendingUp, Users, Club, Dices } from 'lucide-react';
 
 export const NAV = [
   { href: '/', label: 'Ruleta', icon: CircleDot },
@@ -9,6 +9,7 @@ export const NAV = [
   { href: '/blackjack-stul', label: 'Blackjack stůl', icon: Users },
   { href: '/poker', label: 'Poker', icon: Club },
   { href: '/plinko', label: 'Plinko', icon: PlinkoIcon },
+  { href: '/kostky', label: 'Kostky', icon: Dices },
 ] as const;
 
 export const NAV_ACCOUNT = [
