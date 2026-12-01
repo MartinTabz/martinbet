@@ -6,3 +6,4 @@ export * from './mines';
 export * from './blackjack';
 export * from './plinko';
 export * from './crash';
+export * from './bjtable';

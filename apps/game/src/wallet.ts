@@ -13,7 +13,9 @@ import {
 } from '@martinbet/shared';
 import { sql, type Sql, type Tx } from './db';
 
-export class UserError extends Error {}
+import { UserError } from './errors';
+
+export { UserError };
 
 async function limitFor(db: Sql | Tx, userId: string): Promise<DepositLimit> {
   const rows = await db<{ delta: number; created_at: Date }[]>`
@@ -72,6 +74,8 @@ export async function stats(userId: string): Promise<MyStats> {
       select bet, payout from public.plinko_drops where user_id = ${userId}
       union all
       select amount, payout from public.crash_bets where user_id = ${userId} and payout is not null
+      union all
+      select total_bet, payout from public.blackjack_bets where user_id = ${userId} and payout is not null
     )
     select count(*)::bigint as bets, coalesce(sum(amount), 0)::bigint as wagered,
            coalesce(sum(payout), 0)::bigint as won, coalesce(max(payout), 0)::bigint as biggest

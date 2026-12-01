@@ -269,3 +269,47 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .bj-deal-player, .bj-deal-dealer { animation: none; }
 }
+
+/* ── Blackjack table (multiplayer) ────────────────────────────────────── */
+.bjt-seat {
+  --bj-w: 38px;
+  --bj-rank: 11px;
+  --bj-suit-sm: 9px;
+  --bj-suit-lg: 18px;
+  --bjt-overlap: 0.62;
+}
+.bjt-dealer {
+  --bj-w: 50px;
+  --bj-rank: 14px;
+  --bj-suit-sm: 11px;
+  --bj-suit-lg: 24px;
+  --bjt-overlap: 0.5;
+}
+@media (min-width: 640px) {
+  .bjt-seat { --bj-w: 56px; --bj-rank: 15px; --bj-suit-sm: 11px; --bj-suit-lg: 26px; --bjt-overlap: 0.58; }
+  .bjt-dealer { --bj-w: 68px; --bj-rank: 18px; --bj-suit-sm: 13px; --bj-suit-lg: 32px; }
+}
+@media (min-width: 1024px) {
+  .bjt-seat { --bj-w: 64px; --bj-rank: 17px; --bj-suit-sm: 12px; --bj-suit-lg: 30px; }
+  .bjt-dealer { --bj-w: 76px; --bj-rank: 20px; --bj-suit-sm: 15px; --bj-suit-lg: 36px; }
+}
+.bjt-felt {
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgb(255 255 255 / 0.045), transparent 60%),
+    radial-gradient(80% 60% at 50% 110%, rgb(245 184 46 / 0.06), transparent 70%);
+}
+@keyframes bjt-drain {
+  from { transform: scaleX(var(--bjt-from, 1)); }
+  to { transform: scaleX(0); }
+}
+.bjt-drain {
+  transform-origin: left;
+  animation: bjt-drain var(--bjt-ms, 10000ms) linear forwards;
+}
+@keyframes bjt-move {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.9); }
+  10% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -6px); }
+}
+.bjt-move { animation: bjt-move 2.4s ease-out forwards; }

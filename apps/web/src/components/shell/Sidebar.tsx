@@ -10,7 +10,7 @@ import { Chat } from './Chat';
 
 function Item({ href, label, icon: Icon, soon, onNavigate }: { href: string; label: string; icon: React.ElementType; soon?: boolean; onNavigate?: () => void }) {
   const path = usePathname();
-  const active = href === '/' ? path === '/' : path.startsWith(href);
+  const active = href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
   return (
     <Link
       href={href}

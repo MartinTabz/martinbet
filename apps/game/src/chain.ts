@@ -22,7 +22,7 @@ export interface ChainSeed {
   seedHash: string;
 }
 
-export type ChainGame = 'roulette' | 'crash';
+export type ChainGame = 'roulette' | 'crash' | 'blackjack';
 
 async function createChain(tx: Tx, game: ChainGame) {
   const secret = randomBytes(32).toString('hex');

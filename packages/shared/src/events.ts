@@ -3,6 +3,7 @@ import type { MinesGame, MinesState, MinesVerify } from './mines';
 import type { BjAction, BjResponse, BjState, BjVerify } from './blackjack';
 import type { PlinkoResponse, PlinkoRisk, PlinkoVerify } from './plinko';
 import type { CrashBetView, CrashEnd, CrashRoundView, CrashState, CrashVerify } from './crash';
+import type { BjtAction, BjtState, BjtVerify, BjtView } from './bjtable';
 
 export type UserRole = 'player' | 'admin';
 export type UserStatus = 'pending' | 'active' | 'banned';
@@ -131,7 +132,7 @@ export interface FairRound extends FinishedRound {
 
 export interface ChainInfo {
   id: number;
-  game: 'roulette' | 'crash';
+  game: 'roulette' | 'crash' | 'blackjack';
   length: number;
   used: number;
   terminalHash: string;
@@ -174,6 +175,8 @@ export interface ServerToClient {
   'crash:cashout': (r: { roundId: number; betId: number; userId: string; cashout: number; payout: number }) => void;
   'crash:end': (r: CrashEnd) => void;
   'crash:idle': () => void;
+  /** Blackjack table: the whole table after every change, only to sockets that joined (`bjt:join`). */
+  'bjt:table': (t: BjtView) => void;
 }
 
 export interface ClientToServer {
@@ -204,6 +207,14 @@ export interface ClientToServer {
   'crash:bet': (p: { amount: number; auto: number | null }, cb: AckFn<{ balance: number; bet: CrashBetView }>) => void;
   'crash:cashout': (cb: AckFn<{ balance: number; cashout: number; payout: number }>) => void;
   'crash:verify': (p: { id: number }, cb: AckFn<CrashVerify>) => void;
+  'bjt:join': (cb: AckFn<BjtState>) => void;
+  'bjt:leave': () => void;
+  'bjt:sit': (p: { seat: number }, cb: AckFn<null>) => void;
+  'bjt:unseat': (p: { seat: number }, cb: AckFn<null>) => void;
+  'bjt:bet': (p: { seat: number; amount: number }, cb: AckFn<{ balance: number }>) => void;
+  'bjt:action': (p: { seat: number; action: BjtAction }, cb: AckFn<{ balance?: number }>) => void;
+  'bjt:insurance': (p: { seat: number; take: boolean }, cb: AckFn<{ balance?: number }>) => void;
+  'bjt:verify': (p: { id: number }, cb: AckFn<BjtVerify>) => void;
   'admin:allowlist': (cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:add': (p: { discordId: string; role?: UserRole; note?: string }, cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:remove': (p: { discordId: string }, cb: AckFn<AllowlistEntry[]>) => void;

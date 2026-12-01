@@ -12,6 +12,7 @@ import { MinesVerify } from './MinesVerify';
 import { BjVerify } from './BjVerify';
 import { PlinkoVerify } from './PlinkoVerify';
 import { CrashVerify } from './CrashVerify';
+import { BjtVerify } from './BjtVerify';
 
 const COLOR_NAME: Record<Color, string> = { red: 'červená', black: 'černá', green: 'zelená' };
 
@@ -58,9 +59,16 @@ export function Fairness() {
   const bjId = Number(params.get('blackjack'));
   const plinkoId = Number(params.get('plinko'));
   const crashId = Number(params.get('crash'));
+  const bjtId = Number(params.get('bjstul'));
 
   return (
     <div className="space-y-5">
+      {bjtId > 0 && (
+        <div className="card p-5 sm:p-6">
+          <h2 className="mb-3 text-lg font-bold">Ověřit kolo u blackjackového stolu</h2>
+          <BjtVerify id={bjtId} />
+        </div>
+      )}
       {crashId > 0 && (
         <div className="card p-5 sm:p-6">
           <h2 className="mb-3 text-lg font-bold">Ověřit kolo Crash</h2>
@@ -196,7 +204,7 @@ export function Fairness() {
           {chains.map((c) => (
             <li key={c.id} className="rounded-lg border border-line bg-bg p-3 text-sm">
               <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold text-muted">
-                <span>Řetěz #{c.id} · {c.game === 'crash' ? 'Crash' : 'Ruleta'} · vytvořen {new Date(c.createdAt).toLocaleDateString('cs-CZ')}</span>
+                <span>Řetěz #{c.id} · {c.game === 'crash' ? 'Crash' : c.game === 'blackjack' ? 'Blackjack stůl' : 'Ruleta'} · vytvořen {new Date(c.createdAt).toLocaleDateString('cs-CZ')}</span>
                 <span>
                   použito {c.used.toLocaleString('cs-CZ')} / {c.length.toLocaleString('cs-CZ')}
                 </span>

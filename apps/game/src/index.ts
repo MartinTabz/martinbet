@@ -11,6 +11,9 @@ import * as mines from './mines';
 import * as bj from './blackjack';
 import * as plinko from './plinko';
 import { Crash } from './crash';
+import { BjTable } from './bjtable';
+import { bjtStore, verify as bjtVerify } from './bjtable-db';
+import { fetchDrand } from './drand';
 
 interface SocketData {
   me: Me;
@@ -78,6 +81,13 @@ const crash = new Crash(
   },
   () => (io.sockets.adapter.rooms.get(CRASH_ROOM)?.size ?? 0) > 0,
 );
+
+const BJT_ROOM = 'bjt';
+const bjt = new BjTable(bjtStore, (round) => fetchDrand(round, 20_000), {
+  table: (t) => io.to(BJT_ROOM).emit('bjt:table', t),
+  balance: (userId, balance) => io.to(userRoom(userId)).emit('balance', balance),
+  notice: (msg) => io.to(BJT_ROOM).emit('notice', msg),
+});
 
 function errorText(e: unknown): string {
   if (e instanceof BetError || e instanceof wallet.UserError) return e.message;
@@ -201,6 +211,42 @@ io.on('connection', (socket: Sock) => {
   socket.on('crash:cashout', (cb) => handle(cb, () => crash.cashout(me.id)));
   socket.on('crash:verify', (p, cb) => handle(cb, () => crash.verify(p?.id)));
 
+  socket.on('bjt:join', (cb) =>
+    handle(cb, async () => {
+      await socket.join(BJT_ROOM);
+      bjt.join(me.id, socket.id);
+      return bjt.state();
+    }),
+  );
+  socket.on('bjt:leave', () => {
+    void socket.leave(BJT_ROOM);
+    bjt.part(me.id, socket.id);
+  });
+  socket.on('bjt:sit', (p, cb) => handle(cb, () => bjt.sit(publicUser(me), Number(p?.seat))));
+  socket.on('bjt:unseat', (p, cb) => handle(cb, () => bjt.unseat(me.id, Number(p?.seat))));
+  socket.on('bjt:bet', (p, cb) =>
+    handle(cb, async () => {
+      const res = await bjt.bet(publicUser(me), Number(p?.seat), Number(p?.amount));
+      pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('bjt:action', (p, cb) =>
+    handle(cb, async () => {
+      const res = await bjt.action(me.id, Number(p?.seat), p?.action);
+      if (typeof res.balance === 'number') pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('bjt:insurance', (p, cb) =>
+    handle(cb, async () => {
+      const res = await bjt.insurance(me.id, Number(p?.seat), p?.take === true);
+      if (typeof res.balance === 'number') pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('bjt:verify', (p, cb) => handle(cb, () => bjtVerify(p?.id)));
+
   socket.on('chat:send', (p, cb) =>
     handle(cb, async () => {
       const msg = await sendChat(publicUser(me), p?.body);
@@ -266,6 +312,7 @@ io.on('connection', (socket: Sock) => {
   );
 
   socket.on('disconnect', () => {
+    bjt.part(me.id, socket.id);
     const n = (online.get(me.id) ?? 1) - 1;
     if (n <= 0) online.delete(me.id);
     else online.set(me.id, n);
@@ -279,6 +326,7 @@ async function main() {
   await bj.restore();
   await roulette.start();
   await crash.start();
+  await bjt.recover();
   httpServer.listen(env.PORT, () => console.log(`[game] listening on :${env.PORT}`));
 }
 
