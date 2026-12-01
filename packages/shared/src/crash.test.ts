@@ -46,7 +46,9 @@ describe('crash', () => {
       expect(crashX100At(crashMsFor(x) + 0.001)).toBe(x);
       expect(crashX100At(crashMsFor(x) - 0.01)).toBeLessThan(x);
     }
-    expect(Math.round(crashMsFor(200) / 1000)).toBe(12);
+    expect(Math.round(crashMsFor(200) / 1000)).toBe(7);
+    expect(Math.round(crashMsFor(1000) / 1000)).toBe(28);
+    expect(Math.round(crashMsFor(10_000) / 1000)).toBe(68);
   });
 
   it('formats and parses', () => {

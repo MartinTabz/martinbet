@@ -30,23 +30,37 @@ export const CRASH_TIMING = {
   resultMs: 3_500,
 } as const;
 
-/** Growth rate per millisecond: 2× after ~11,6 s, 10× after ~38 s, 100× after ~77 s. */
-export const CRASH_RATE = 0.00006;
+/**
+ * Growth: m(t) = (1 + A·t) · e^(B·t). The linear part gives a lively start, the exponential part a
+ * gentle, steady acceleration: 1,5× after ~3,7 s, 2× after ~7 s, 10× after ~28 s, 100× after ~68 s.
+ */
+export const CRASH_GROWTH = { linearPerMs: 0.00008, expPerMs: 0.00004 } as const;
+const A = CRASH_GROWTH.linearPerMs;
+const B = CRASH_GROWTH.expPerMs;
+
+/** Exact (float) multiplier after `ms` of flight, for smooth drawing. */
+export function crashMultiplierAt(ms: number): number {
+  return ms <= 0 ? 1 : (1 + A * ms) * Math.exp(B * ms);
+}
 
 /** Multiplier (in hundredths, floored) after `ms` of flight. */
 export function crashX100At(ms: number): number {
   if (ms <= 0) return CRASH_MIN_X100;
-  return Math.max(CRASH_MIN_X100, Math.floor(100 * Math.exp(CRASH_RATE * ms) + 1e-9));
+  return Math.max(CRASH_MIN_X100, Math.floor(100 * crashMultiplierAt(ms) + 1e-9));
 }
 
-/** Exact (float) multiplier after `ms`, for smooth drawing. */
-export function crashMultiplierAt(ms: number): number {
-  return ms <= 0 ? 1 : Math.exp(CRASH_RATE * ms);
-}
-
-/** Flight time (ms) at which the multiplier reaches `x100`. */
+/** Flight time (ms) at which the multiplier reaches `x100` (Newton's method on ln m(t)). */
 export function crashMsFor(x100: number): number {
-  return x100 <= CRASH_MIN_X100 ? 0 : Math.log(x100 / 100) / CRASH_RATE;
+  if (x100 <= CRASH_MIN_X100) return 0;
+  const target = Math.log(x100 / 100);
+  let t = target / (A + B);
+  for (let i = 0; i < 50; i++) {
+    const f = Math.log(1 + A * t) + B * t - target;
+    const next = Math.max(0, t - f / (A / (1 + A * t) + B));
+    if (Math.abs(next - t) < 1e-9) return next;
+    t = next;
+  }
+  return t;
 }
 
 export function crashMessage(drandRandomness: string, roundId: number): string {
