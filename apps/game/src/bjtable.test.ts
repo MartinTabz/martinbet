@@ -2,7 +2,7 @@
  * Simulates the whole blackjack table with an in-memory "database" and fake timers.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BJT_IDLE_ROUNDS, BJT_TIMING, type BjtView, type Card, type PublicUser } from '@martinbet/shared';
+import { BJT_IDLE_ROUNDS, BJT_TIMING, bjtDealtCards, cardFromIndex, sameCards, type BjtHand, type BjtView, type Card, type PublicUser } from '@martinbet/shared';
 import { BjTable, type BjtSettleBet, type BjtStore } from './bjtable';
 import { UserError } from './errors';
 
@@ -11,7 +11,7 @@ const START = 1_000_000; // every player's starting balance (cents)
 class FakeStore implements BjtStore {
   balances = new Map<string, number>();
   rounds = new Map<number, { status: 'betting' | 'playing' | 'finished' | 'cancelled'; drawn?: number; dealer?: Card[] }>();
-  bets = new Map<number, { roundId: number; userId: string; seat: number; bet: number; total: number; insurance: number; payout: number | null }>();
+  bets = new Map<number, { roundId: number; userId: string; seat: number; bet: number; total: number; insurance: number; payout: number | null; hands?: BjtHand[] }>();
   private ids = { round: 0, bet: 0 };
   failSettle = false;
 
@@ -54,6 +54,7 @@ class FakeStore implements BjtStore {
     for (const s of bets) {
       const b = this.bets.get(s.betId)!;
       b.payout = s.payout;
+      b.hands = structuredClone(s.hands);
       if (s.payout > 0) {
         this.balances.set(s.userId, this.balance(s.userId) + s.payout);
         balances.set(s.userId, this.balance(s.userId));
@@ -93,6 +94,9 @@ const C: PublicUser = { id: 'c', name: 'Cyril', avatar: null };
 /** Card index of a rank (spades). */
 const deckOf = (ranks: number[]) => [...ranks.map((r) => r - 1), ...Array(200).fill(1)];
 
+/** Checks run after every test: each finished round must replay from its deck (what the fairness page checks). */
+const replayChecks: (() => void)[] = [];
+
 function setup(ranks: number[] = [], drand: (r: number) => Promise<string> = async () => 'ab'.repeat(32)) {
   const store = new FakeStore();
   let view: BjtView | null = null;
@@ -115,6 +119,17 @@ function setup(ranks: number[] = [], drand: (r: number) => Promise<string> = asy
     throw new Error(`table never got there; phase ${v().phase}, turn ${JSON.stringify(v().turn)}`);
   }
   const total = () => [...[A, B, C].map((u) => store.balance(u.id))].reduce((a, b) => a + b, 0) + store.house();
+  replayChecks.push(() => {
+    const deck = deckOf(ranks).map(cardFromIndex);
+    for (const [id, rd] of store.rounds) {
+      if (rd.status !== 'finished') continue;
+      const seats = [...store.bets.values()].filter((b) => b.roundId === id).sort((a, b) => a.seat - b.seat);
+      const dealt = bjtDealtCards(seats.map((b) => ({ hands: b.hands ?? [] })), rd.dealer!);
+      expect(dealt, `round ${id}`).not.toBeNull();
+      expect(dealt!.length, `round ${id}: cards drawn`).toBe(rd.drawn);
+      expect(sameCards(dealt!, deck.slice(0, rd.drawn)), `round ${id}: dealing order`).toBe(true);
+    }
+  });
   return { store, table, v, until, balances, notices, total };
 }
 
@@ -124,6 +139,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  for (const check of replayChecks.splice(0)) check();
 });
 
 describe('blackjack table', () => {

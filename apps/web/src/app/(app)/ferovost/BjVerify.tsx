@@ -2,9 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
-import { cardFromIndex, cardLabel, cardSequence, isRed, martins, sha256Hex, type BjVerify as Data } from '@martinbet/shared';
+import { bjDealtCards, cardFromIndex, cardLabel, cardSequence, handLabel, isRed, martins, sameCards, sha256Hex, type BjVerify as Data, type Card } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
 import { useGame } from '@/lib/game/store';
+
+function CardChip({ c }: { c: Card }) {
+  return <span className={`rounded-md bg-white px-1.5 py-0.5 text-xs font-extrabold ${isRed(c) ? 'text-[#d8343c]' : 'text-[#1b1c22]'}`}>{cardLabel(c)}</span>;
+}
 
 export function BjVerify({ id }: { id: number }) {
   const status = useGame((s) => s.status);
@@ -19,10 +23,13 @@ export function BjVerify({ id }: { id: number }) {
       .then(async (d) => {
         setData(d);
         const hash = await sha256Hex(d.serverSeed);
-        const cards = (await cardSequence(d.serverSeed, d.clientSeed, d.drawn)).map(cardFromIndex);
+        // Replay the game: the cards of the hands and the dealer, in the order they were dealt, must be
+        // exactly the cards computed from the seeds.
+        const dealt = bjDealtCards(d.hands, d.dealer);
+        const cards = dealt ? (await cardSequence(d.serverSeed, d.clientSeed, dealt.length)).map(cardFromIndex) : [];
         setChecks([
           { label: 'SHA-256 seedu odpovídá hashi zveřejněnému před hrou', ok: hash === d.seedHash },
-          { label: 'Karty přepočítané v prohlížeči souhlasí', ok: cards.map(cardLabel).join() === d.cards.map(cardLabel).join() },
+          { label: 'Karty ve hře jsou přesně karty přepočítané v prohlížeči, ve stejném pořadí', ok: !!dealt && dealt.length === d.drawn && sameCards(dealt, cards) },
         ]);
       })
       .catch((e) => setError((e as Error).message));
@@ -30,12 +37,26 @@ export function BjVerify({ id }: { id: number }) {
 
   if (error) return <p className="text-sm font-semibold text-red-hi">{error}</p>;
   if (!data) return <p className="text-sm text-muted">Načítám…</p>;
+  const rows: [string, Card[]][] = [['Dealer', data.dealer], ...data.hands.map((h, i): [string, Card[]] => [data.hands.length > 1 ? `Ruka ${i + 1}` : 'Hráč', h.cards])];
 
   return (
     <div className="space-y-4">
       <p className="font-bold">
         Blackjack #{data.id} · {data.player} · vsazeno {martins(data.totalBet)} · vyplaceno {martins(data.payout)}
       </p>
+      <div className="space-y-1.5 rounded-lg border border-line bg-bg p-3 text-sm">
+        {rows.map(([label, cards]) => (
+          <div key={label} className="flex flex-wrap items-center gap-2">
+            <span className="w-16 shrink-0 font-bold text-muted">{label}</span>
+            <span className="flex flex-wrap gap-1">
+              {cards.map((c, j) => (
+                <CardChip key={j} c={c} />
+              ))}
+            </span>
+            {cards.length > 0 && <span className="font-bold tabular-nums">{handLabel(cards)}</span>}
+          </div>
+        ))}
+      </div>
       <div>
         <p className="mb-1.5 text-xs font-semibold text-muted">Karty v pořadí, jak se rozdávaly (hráč, dealer, hráč, skrytá karta dealera, pak další tahy)</p>
         <div className="flex flex-wrap gap-1.5">

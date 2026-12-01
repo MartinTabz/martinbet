@@ -25,13 +25,21 @@ Stránka `/blackjack-stul`, v menu „Blackjack stůl“.
 ## Férovost (provably fair)
 
 Jako ruleta a crash: **vlastní hash řetěz** (`seed_chains.game = 'blackjack'`) + **drand**.
-Hash server seedu se zveřejní při startu kola; po uzavření sázek se zvolí drand kolo, které ještě nevyšlo.
+Hash server seedu se zveřejní při startu kola; po uzavření sázek se zvolí drand kolo, které vyjde nejdřív
+za 1 s (rezerva na rozdíl hodin mezi databází a drandem, aby šlo doložit, že vyšlo až po poslední sázce).
 
 ```
-karta n = floor(f(n) × 52), f(n) z HMAC_SHA256(serverSeed, `${drandRandomness}-${roundId}:${i}`)
+karta n = floor(f(n) × 52), f(n) z HMAC_SHA256(serverSeed, `${drandRandomness}-${roundId}:${i}`), 8 čísel z každého hashe
 ```
 
-Karty se berou v pořadí rozdávání a tahů. Na `/ferovost?bjstul=ID` jde kolo přepočítat v prohlížeči.
+Karty se berou v pořadí rozdávání a tahů. Na `/ferovost?bjstul=ID` jde kolo ověřit v prohlížeči:
+
+- SHA-256 odhaleného seedu = hash zveřejněný při startu kola,
+- náhoda = veřejné drand kolo a to vyšlo až po poslední sázce (`blackjack_bets.created_at`),
+- **karty na stole se přehrají** (`bjtDealtCards`): z konečných rukou a karet dealera se složí pořadí rozdávání
+  (první karty míst zleva, dealer lícem, druhé karty, skrytá karta, pak ruce místo po místě – rozdělená ruka
+  dostane druhou kartu, až na ni přijde řada –, nakonec tahy dealera) a musí přesně sedět na karty
+  přepočítané ze seedů. Stejně se ověřuje i blackjack pro jednoho hráče (`bjDealtCards`).
 
 ## Architektura
 
@@ -50,7 +58,7 @@ Karty se berou v pořadí rozdávání a tahů. Na `/ferovost?bjstul=ID` jde kol
 ```
 idle ─první sázka─► betting (10 s) ─► locked (čeká na drand) ─► dealing ─► [insurance 10 s]
   ▲                                                                           │ peek
-  └──── settled (4,5 s výsledky) ◄── dealer ◄── playing (10 s na rozhodnutí) ◄┘
+  └──── settled (5 s výsledky) ◄──── dealer ◄── playing (10 s na rozhodnutí) ◄┘
 ```
 
 Server po každé změně pošle do místnosti `bjt` celý pohled na stůl (je malý). Karty rozdává server

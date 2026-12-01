@@ -50,6 +50,27 @@ export function handValue(cards: Card[]): { total: number; soft: boolean } {
 
 export const isBlackjack = (cards: Card[]) => cards.length === 2 && handValue(cards).total === 21;
 export const sameRank = (a: Card, b: Card) => a.rank === b.rank;
+export const sameCards = (a: Card[], b: Card[]) => a.length === b.length && a.every((c, i) => c.rank === b[i]!.rank && c.suit === b[i]!.suit);
+
+/**
+ * The cards of a finished single-player game in the order they were drawn, rebuilt from where they
+ * ended up: player, dealer up, player, dealer hole; after a split both hands get their second card
+ * right away; then the draws of the first hand, of the second hand, and of the dealer.
+ * `null` when the cards cannot come from a game.
+ */
+export function bjDealtCards(hands: { cards: Card[] }[], dealer: Card[]): Card[] | null {
+  const [h0, h1] = hands;
+  if (!h0 || hands.length > 2 || dealer.length < 2 || h0.cards.length < 2) return null;
+  const [d0, d1, ...draws] = dealer as [Card, Card, ...Card[]];
+  if (!h1) {
+    const [p0, p1, ...rest] = h0.cards as [Card, Card, ...Card[]];
+    return [p0, d0, p1, d1, ...rest, ...draws];
+  }
+  if (h1.cards.length < 2) return null;
+  const [a0, a1, ...restA] = h0.cards as [Card, Card, ...Card[]];
+  const [b0, b1, ...restB] = h1.cards as [Card, Card, ...Card[]];
+  return [a0, d0, b0, d1, a1, b1, ...restA, ...restB, ...draws];
+}
 
 /** "7 / 17" for soft hands, "17" otherwise. */
 export function handLabel(cards: Card[]): string {
@@ -125,6 +146,9 @@ export interface BjVerify {
   clientSeed: string;
   drawn: number;
   cards: Card[];
+  /** Final hands and dealer cards (to check them against `cards`). */
+  hands: { cards: Card[] }[];
+  dealer: Card[];
   finishedAt: string;
 }
 

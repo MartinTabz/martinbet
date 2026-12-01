@@ -452,12 +452,12 @@ export async function restore() {
 }
 
 export async function verify(id: unknown): Promise<BjVerify> {
-  const [r] = await sql<{ id: number; username: string; total_bet: number; payout: number; server_seed: string; server_seed_hash: string; client_seed: string; state: { cursor: number } | string; finished_at: Date }[]>`
+  const [r] = await sql<{ id: number; username: string; total_bet: number; payout: number; server_seed: string; server_seed_hash: string; client_seed: string; state: ReturnType<typeof snapshot> | string; finished_at: Date }[]>`
     select g.id, p.username, g.total_bet, g.payout, g.server_seed, g.server_seed_hash, g.client_seed, g.state, g.finished_at
     from public.blackjack_games g join public.profiles p on p.id = g.user_id
     where g.id = ${Number(id) || 0} and g.status = 'finished'`;
   if (!r) throw new UserError('Hra neexistuje nebo ještě běží.');
-  const st = typeof r.state === 'string' ? (JSON.parse(r.state) as { cursor: number }) : r.state;
+  const st = typeof r.state === 'string' ? (JSON.parse(r.state) as ReturnType<typeof snapshot>) : r.state;
   const drawn = st.cursor ?? 0;
   return {
     id: r.id,
@@ -469,6 +469,8 @@ export async function verify(id: unknown): Promise<BjVerify> {
     clientSeed: r.client_seed,
     drawn,
     cards: (await cardSequence(r.server_seed, r.client_seed, drawn)).map(cardFromIndex),
+    hands: (st.hands ?? []).map((h) => ({ cards: h.cards })),
+    dealer: (st.dealer ?? []).filter((c): c is Card => !!c),
     finishedAt: r.finished_at.toISOString(),
   };
 }

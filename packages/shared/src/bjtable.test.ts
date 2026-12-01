@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bjtActions, bjtCardSequence, bjtInsuranceCost, bjtSettleHand, isNatural, type BjtHand } from './bjtable';
-import { cardSequence, type Card } from './blackjack';
+import { bjtActions, bjtCardSequence, bjtDealtCards, bjtInsuranceCost, bjtSettleHand, isNatural, type BjtHand } from './bjtable';
+import { bjDealtCards, cardSequence, type Card } from './blackjack';
 
 const c = (rank: number): Card => ({ rank, suit: 's' });
 const hand = (ranks: number[], extra: Partial<BjtHand> = {}): BjtHand => ({
@@ -57,5 +57,27 @@ describe('blackjack table', () => {
   it('charges half the bet for insurance', () => {
     expect(bjtInsuranceCost(1000)).toBe(500);
     expect(bjtInsuranceCost(101)).toBe(50);
+  });
+
+  it('rebuilds the dealing order of a round from the final cards', () => {
+    const r = (cards: Card[] | null) => cards?.map((x) => x.rank);
+    const h = (...ranks: number[]) => ({ cards: ranks.map(c) });
+    // Two seats, no split: firsts, dealer up, seconds, hole, seat draws, dealer draws.
+    expect(r(bjtDealtCards([{ hands: [h(10, 7, 2)] }, { hands: [h(9, 9)] }], [c(6), c(10), c(5)]))).toEqual([10, 9, 6, 7, 9, 10, 2, 5]);
+    // A split seat: its dealt cards head the two hands; each hand's second card comes when it is played.
+    expect(r(bjtDealtCards([{ hands: [h(8, 3, 10), h(8, 9)] }, { hands: [h(5, 6)] }], [c(6), c(10), c(10)]))).toEqual([8, 5, 6, 8, 6, 10, 3, 10, 9, 10]);
+    expect(bjtDealtCards([], [c(6), c(10)])).toBeNull();
+    expect(bjtDealtCards([{ hands: [h(8)] }], [c(6), c(10)])).toBeNull();
+    expect(bjtDealtCards([{ hands: [h(8, 8)] }], [c(6)])).toBeNull();
+  });
+
+  it('rebuilds the dealing order of a single-player game', () => {
+    const r = (cards: Card[] | null) => cards?.map((x) => x.rank);
+    const h = (...ranks: number[]) => ({ cards: ranks.map(c) });
+    expect(r(bjDealtCards([h(10, 4, 5)], [c(9), c(7), c(2)]))).toEqual([10, 9, 4, 7, 5, 2]);
+    // Split: both hands get their second card right away.
+    expect(r(bjDealtCards([h(8, 3, 10), h(8, 9)], [c(6), c(10), c(10)]))).toEqual([8, 6, 8, 10, 3, 9, 10, 10]);
+    expect(bjDealtCards([h(8)], [c(6), c(10)])).toBeNull();
+    expect(bjDealtCards([], [c(6), c(10)])).toBeNull();
   });
 });

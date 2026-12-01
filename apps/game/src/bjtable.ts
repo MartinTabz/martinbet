@@ -121,6 +121,7 @@ interface Round {
 const DECK = 200;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
 const ACTIONS: BjtAction[] = ['hit', 'stand', 'double', 'split'];
+const DRAND_MARGIN_MS = 1000;
 
 export class BjTable {
   private seats: Seat[] = Array.from({ length: BJT_SEATS }, (_, index) => ({ index, user: null, away: false, idle: 0, leaving: false, since: 0, last: null }));
@@ -453,7 +454,9 @@ export class BjTable {
         r.deadline = null;
         r.timerMs = null;
         r.closedAt = Date.now();
-        r.drandRound = drandRoundAt(Date.now()) + 1;
+        // The next drand round that comes out at least 1 s from now, so it is provably later than the
+        // last bet even with a little clock difference between the database and drand.
+        r.drandRound = drandRoundAt(Date.now() + DRAND_MARGIN_MS) + 1;
         this.emit();
         await this.store.lock(r.id, r.drandRound);
       });

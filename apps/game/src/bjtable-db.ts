@@ -132,9 +132,10 @@ export const bjtStore: BjtStore = {
 const json = <T>(v: T | string): T => (typeof v === 'string' ? (JSON.parse(v) as T) : v);
 
 export async function verify(id: unknown): Promise<BjtVerify> {
-  const [r] = await sql<{ id: number; server_seed: string; server_seed_hash: string; drand_round: number; drand_randomness: string; chain_id: number; chain_index: number; cards_drawn: number; dealer: Card[] | string; finished_at: Date }[]>`
-    select id, server_seed, server_seed_hash, drand_round, drand_randomness, chain_id, chain_index, cards_drawn, dealer, finished_at
-    from public.blackjack_rounds where id = ${Number(id) || 0} and status = 'finished'`;
+  const [r] = await sql<{ id: number; server_seed: string; server_seed_hash: string; drand_round: number; drand_randomness: string; chain_id: number; chain_index: number; cards_drawn: number; dealer: Card[] | string; last_bet_at: Date; finished_at: Date }[]>`
+    select r.id, r.server_seed, r.server_seed_hash, r.drand_round, r.drand_randomness, r.chain_id, r.chain_index, r.cards_drawn, r.dealer, r.finished_at,
+      (select max(b.created_at) from public.blackjack_bets b where b.round_id = r.id) as last_bet_at
+    from public.blackjack_rounds r where r.id = ${Number(id) || 0} and r.status = 'finished'`;
   if (!r) throw new UserError('Kolo neexistuje nebo ještě neskončilo.');
   const bets = await sql<{ seat: number; user: string; bet: number; total_bet: number; insurance: number; payout: number; hands: BjtHand[] | string }[]>`
     select b.seat, p.username as user, b.bet, b.total_bet, b.insurance, coalesce(b.payout, 0) as payout, b.hands
@@ -152,6 +153,7 @@ export async function verify(id: unknown): Promise<BjtVerify> {
     cards: (await bjtCardSequence(r.server_seed, r.drand_randomness, r.id, r.cards_drawn)).map(cardFromIndex),
     dealer: json(r.dealer),
     seats: bets.map((b) => ({ seat: b.seat, user: b.user, bet: b.bet, totalBet: b.total_bet, insurance: b.insurance, payout: b.payout, hands: json(b.hands ?? []) })),
+    lastBetAt: r.last_bet_at.toISOString(),
     finishedAt: r.finished_at.toISOString(),
   };
 }

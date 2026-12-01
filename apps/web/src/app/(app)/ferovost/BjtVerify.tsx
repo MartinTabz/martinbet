@@ -5,13 +5,16 @@ import clsx from 'clsx';
 import { CheckCircle2, ExternalLink, XCircle } from 'lucide-react';
 import {
   bjtCardSequence,
+  bjtDealtCards,
   bjtMessage,
   cardFromIndex,
   cardLabel,
+  drandRoundTime,
   drandUrl,
   handLabel,
   isRed,
   martins,
+  sameCards,
   sha256Hex,
   type BjtVerify as Data,
   type Card,
@@ -47,8 +50,18 @@ export function BjtVerify({ id }: { id: number }) {
         } catch {
           out.push({ label: 'drand se nepodařilo načíst – zkus odkaz výše', ok: false });
         }
-        const cards = (await bjtCardSequence(d.serverSeed, d.drandRandomness, d.id, d.drawn)).map(cardFromIndex);
-        out.push({ label: 'Karty přepočítané v prohlížeči souhlasí', ok: cards.map(cardLabel).join() === d.cards.map(cardLabel).join() });
+        out.push({
+          label: `drand kolo #${d.drandRound} vyšlo až po poslední sázce`,
+          ok: drandRoundTime(d.drandRound) > Date.parse(d.lastBetAt),
+        });
+        // Replay the round: the cards on the table, in the order they were dealt, must be exactly the
+        // cards computed from the seeds.
+        const dealt = bjtDealtCards(d.seats, d.dealer);
+        const cards = dealt ? (await bjtCardSequence(d.serverSeed, d.drandRandomness, d.id, dealt.length)).map(cardFromIndex) : [];
+        out.push({
+          label: 'Karty na stole jsou přesně karty přepočítané v prohlížeči, ve stejném pořadí',
+          ok: !!dealt && dealt.length === d.drawn && sameCards(dealt, cards),
+        });
         setChecks(out);
       })
       .catch((e) => setError((e as Error).message));

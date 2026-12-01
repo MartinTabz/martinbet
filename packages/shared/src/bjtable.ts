@@ -127,6 +127,8 @@ export interface BjtVerify {
   cards: Card[];
   dealer: Card[];
   seats: { seat: number; user: string; bet: number; totalBet: number; insurance: number; payout: number; hands: BjtHand[] }[];
+  /** When the last bet of the round was placed (the drand round must come out after it). */
+  lastBetAt: string;
   finishedAt: string;
 }
 
@@ -137,6 +139,31 @@ export function bjtMessage(drandRandomness: string, roundId: number): string {
 /** Card indexes 0–51 for the first `count` draws of a table round. */
 export function bjtCardSequence(serverSeed: string, drandRandomness: string, roundId: number, count: number): Promise<number[]> {
   return cardSequence(serverSeed, bjtMessage(drandRandomness, roundId), count);
+}
+
+/**
+ * The cards of a finished table round in the order they were drawn, rebuilt from where they ended up
+ * (`seats` = the seats that played, left to right): the first card of every seat, the dealer's up card,
+ * the second card of every seat, the hole card; then seat after seat, hand after hand, every card the
+ * hand got during play (a split hand gets its second card when it comes up); then the dealer's draws.
+ * `null` when the cards cannot come from a round.
+ */
+export function bjtDealtCards(seats: { hands: { cards: Card[] }[] }[], dealer: Card[]): Card[] | null {
+  if (dealer.length < 2) return null;
+  const firsts: Card[] = [];
+  const seconds: Card[] = [];
+  const played: Card[] = [];
+  for (const { hands } of seats) {
+    const [h0, h1] = hands;
+    if (!h0 || hands.length > 2 || h0.cards.length < 2 || (h1 && h1.cards.length < 2)) return null;
+    // After a split the two dealt cards are the first cards of the two hands.
+    firsts.push(h0.cards[0]!);
+    seconds.push(h1 ? h1.cards[0]! : h0.cards[1]!);
+    if (h1) played.push(...h0.cards.slice(1), ...h1.cards.slice(1));
+    else played.push(...h0.cards.slice(2));
+  }
+  if (!firsts.length) return null;
+  return [...firsts, dealer[0]!, ...seconds, dealer[1]!, ...played, ...dealer.slice(2)];
 }
 
 export const bjtTotal = (cards: Card[]) => handValue(cards).total;

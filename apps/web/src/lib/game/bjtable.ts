@@ -89,25 +89,26 @@ export function joinBjTable() {
   };
 }
 
-async function send<T>(event: Parameters<typeof request>[0], payload: unknown): Promise<T | null> {
+/** Sends a command; `undefined` when it failed (the server answers some commands with `null`). */
+async function send<T>(event: Parameters<typeof request>[0], payload: unknown): Promise<T | undefined> {
   set({ busy: true });
   try {
     return await request<T>(event, payload);
   } catch (e) {
     useGame.getState().pushToast({ kind: 'error', text: (e as Error).message });
     play('error');
-    return null;
+    return undefined;
   } finally {
     set({ busy: false });
   }
 }
 
 export async function sit(seat: number) {
-  if ((await send('bjt:sit', { seat })) !== null) play('chipstack', { volume: 0.5 });
+  if ((await send('bjt:sit', { seat })) !== undefined) play('chipstack', { volume: 0.5 });
 }
 
 export async function unseat(seat: number) {
-  if ((await send('bjt:unseat', { seat })) !== null) play('ui');
+  if ((await send('bjt:unseat', { seat })) !== undefined) play('ui');
 }
 
 export async function bet(seats: number[], amount: number) {
