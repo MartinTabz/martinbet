@@ -13,7 +13,7 @@ export default async function AdminPage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Admin</h1>
-        <p className="mt-1 text-sm text-muted">Schvalování kámošů a správa Martinů.</p>
+        <p className="mt-1 text-sm text-muted">Schvalování kámošů a správa Martinů a Kč.</p>
       </div>
       <Admin selfId={profile.id} />
       <Allowlist />
