@@ -30,8 +30,8 @@ import { LABEL, RiskPicker, TrackSlider } from './Controls';
 const BET_KEY = 'mb:plinko-bet';
 const RISK_KEY = 'mb:plinko-risk';
 const ROWS_KEY = 'mb:plinko-rows';
-const AUTO_MAX = 100;
-const AUTO_EVERY_MS = 300;
+const AUTO_MAX = 1000;
+const AUTO_EVERY_MS = 120;
 const MAX_QUEUE = 6;
 
 function load(key: string, fallback: string) {
@@ -223,6 +223,7 @@ export function Plinko() {
     autoLeftRef.current = auto;
     setAutoLeft(auto);
     const step = () => {
+      if (queue.current.length >= MAX_QUEUE) return; // server is behind: skip this tick, don't burn a ball
       if (autoLeftRef.current <= 0 || !dropBall()) return stopAuto();
       autoLeftRef.current -= 1;
       setAutoLeft(autoLeftRef.current);
