@@ -10,6 +10,7 @@ import { recentChat, sendChat } from './chat';
 import * as mines from './mines';
 import * as bj from './blackjack';
 import * as plinko from './plinko';
+import { Crash } from './crash';
 
 interface SocketData {
   me: Me;
@@ -61,6 +62,22 @@ const roulette = new Roulette({
   },
   notice: (msg) => io.emit('notice', msg),
 });
+
+const CRASH_ROOM = 'crash';
+const crash = new Crash(
+  {
+    round: (r) => io.to(CRASH_ROOM).emit('crash:round', r),
+    bet: (b) => io.to(CRASH_ROOM).emit('crash:bet', b),
+    locked: (r) => io.to(CRASH_ROOM).emit('crash:locked', r),
+    run: (r) => io.to(CRASH_ROOM).emit('crash:run', r),
+    cashout: (r) => io.to(CRASH_ROOM).emit('crash:cashout', r),
+    end: (r) => io.to(CRASH_ROOM).emit('crash:end', r),
+    idle: () => io.to(CRASH_ROOM).emit('crash:idle'),
+    balance: (userId, balance) => io.to(userRoom(userId)).emit('balance', balance),
+    notice: (msg) => io.to(CRASH_ROOM).emit('notice', msg),
+  },
+  () => (io.sockets.adapter.rooms.get(CRASH_ROOM)?.size ?? 0) > 0,
+);
 
 function errorText(e: unknown): string {
   if (e instanceof BetError || e instanceof wallet.UserError) return e.message;
@@ -165,6 +182,25 @@ io.on('connection', (socket: Sock) => {
   );
   socket.on('plinko:verify', (p, cb) => handle(cb, () => plinko.verify(p?.id)));
 
+  socket.on('crash:join', (cb) =>
+    handle(cb, async () => {
+      await socket.join(CRASH_ROOM);
+      crash.wake();
+      return crash.state(me.id);
+    }),
+  );
+  socket.on('crash:leave', () => void socket.leave(CRASH_ROOM));
+  socket.on('crash:bet', (p, cb) =>
+    handle(cb, async () => {
+      const auto = p?.auto === null || p?.auto === undefined ? null : Number(p.auto);
+      const res = await crash.placeBet(publicUser(me), Number(p?.amount), auto);
+      pushBalance(res.balance);
+      return res;
+    }),
+  );
+  socket.on('crash:cashout', (cb) => handle(cb, () => crash.cashout(me.id)));
+  socket.on('crash:verify', (p, cb) => handle(cb, () => crash.verify(p?.id)));
+
   socket.on('chat:send', (p, cb) =>
     handle(cb, async () => {
       const msg = await sendChat(publicUser(me), p?.body);
@@ -242,6 +278,7 @@ async function main() {
   await mines.restore();
   await bj.restore();
   await roulette.start();
+  await crash.start();
   httpServer.listen(env.PORT, () => console.log(`[game] listening on :${env.PORT}`));
 }
 

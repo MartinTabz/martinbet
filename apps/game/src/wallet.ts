@@ -70,6 +70,8 @@ export async function stats(userId: string): Promise<MyStats> {
       select total_bet, payout from public.blackjack_games where user_id = ${userId} and status = 'finished'
       union all
       select bet, payout from public.plinko_drops where user_id = ${userId}
+      union all
+      select amount, payout from public.crash_bets where user_id = ${userId} and payout is not null
     )
     select count(*)::bigint as bets, coalesce(sum(amount), 0)::bigint as wagered,
            coalesce(sum(payout), 0)::bigint as won, coalesce(max(payout), 0)::bigint as biggest
@@ -96,9 +98,9 @@ export async function fairRound(id: number): Promise<FairRound> {
 }
 
 export async function chains(): Promise<ChainInfo[]> {
-  const rows = await sql<{ id: number; length: number; next_index: number; terminal_hash: string; created_at: Date }[]>`
-    select id, length, next_index, terminal_hash, created_at from public.seed_chains order by id desc`;
-  return rows.map((r) => ({ id: r.id, length: r.length, used: r.next_index, terminalHash: r.terminal_hash, createdAt: r.created_at.toISOString() }));
+  const rows = await sql<{ id: number; game: ChainInfo['game']; length: number; next_index: number; terminal_hash: string; created_at: Date }[]>`
+    select id, game, length, next_index, terminal_hash, created_at from public.seed_chains order by id desc`;
+  return rows.map((r) => ({ id: r.id, game: r.game, length: r.length, used: r.next_index, terminalHash: r.terminal_hash, createdAt: r.created_at.toISOString() }));
 }
 
 // --- admin -------------------------------------------------------------------

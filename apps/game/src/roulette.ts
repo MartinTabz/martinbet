@@ -130,7 +130,7 @@ export class Roulette {
 
   private async newRound(startCountdown: boolean) {
     const round = await sql.begin(async (tx) => {
-      const s = await takeNextSeed(tx);
+      const s = await takeNextSeed(tx, 'roulette');
       const [row] = await tx<{ id: number }[]>`
         insert into public.roulette_rounds (chain_id, chain_index, server_seed_hash, status)
         values (${s.chainId}, ${s.chainIndex}, ${s.seedHash}, 'waiting') returning id`;

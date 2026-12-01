@@ -76,6 +76,7 @@ export function Profile() {
             const minesGame = it.ref?.startsWith('mines:') ? it.ref.slice(6) : null;
             const bjGame = it.ref?.startsWith('blackjack:') ? it.ref.slice(10) : null;
             const plinkoDrop = it.ref?.startsWith('plinko:') ? it.ref.slice(7) : null;
+            const crashRound = it.ref?.startsWith('crash:') ? it.ref.slice(6) : null;
             return (
               <li key={it.id} className="flex items-center gap-3 px-5 py-3 text-sm">
                 <div className="min-w-0 flex-1">
@@ -89,6 +90,11 @@ export function Profile() {
                     {bjGame && (
                       <Link href={`/ferovost?blackjack=${bjGame}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
                         Blackjack #{bjGame}
+                      </Link>
+                    )}
+                    {crashRound && (
+                      <Link href={`/ferovost?crash=${crashRound}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
+                        Crash #{crashRound}
                       </Link>
                     )}
                     {plinkoDrop && (

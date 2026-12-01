@@ -2,6 +2,7 @@ import type { Color } from './constants';
 import type { MinesGame, MinesState, MinesVerify } from './mines';
 import type { BjAction, BjResponse, BjState, BjVerify } from './blackjack';
 import type { PlinkoResponse, PlinkoRisk, PlinkoVerify } from './plinko';
+import type { CrashBetView, CrashEnd, CrashRoundView, CrashState, CrashVerify } from './crash';
 
 export type UserRole = 'player' | 'admin';
 export type UserStatus = 'pending' | 'active' | 'banned';
@@ -130,6 +131,7 @@ export interface FairRound extends FinishedRound {
 
 export interface ChainInfo {
   id: number;
+  game: 'roulette' | 'crash';
   length: number;
   used: number;
   terminalHash: string;
@@ -164,6 +166,14 @@ export interface ServerToClient {
   online: (n: number) => void;
   notice: (msg: string) => void;
   'chat:message': (m: ChatMessage) => void;
+  /** Crash events go only to sockets that joined the crash room (`crash:join`). */
+  'crash:round': (r: CrashRoundView) => void;
+  'crash:bet': (b: CrashBetView) => void;
+  'crash:locked': (r: { id: number }) => void;
+  'crash:run': (r: { id: number; startAt: number }) => void;
+  'crash:cashout': (r: { roundId: number; betId: number; userId: string; cashout: number; payout: number }) => void;
+  'crash:end': (r: CrashEnd) => void;
+  'crash:idle': () => void;
 }
 
 export interface ClientToServer {
@@ -189,6 +199,11 @@ export interface ClientToServer {
   'plinko:state': (cb: AckFn<{ nextSeedHash: string }>) => void;
   'plinko:drop': (p: { bet: number; risk: PlinkoRisk; rows: number; clientSeed: string }, cb: AckFn<PlinkoResponse>) => void;
   'plinko:verify': (p: { id: number }, cb: AckFn<PlinkoVerify>) => void;
+  'crash:join': (cb: AckFn<CrashState>) => void;
+  'crash:leave': () => void;
+  'crash:bet': (p: { amount: number; auto: number | null }, cb: AckFn<{ balance: number; bet: CrashBetView }>) => void;
+  'crash:cashout': (cb: AckFn<{ balance: number; cashout: number; payout: number }>) => void;
+  'crash:verify': (p: { id: number }, cb: AckFn<CrashVerify>) => void;
   'admin:allowlist': (cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:add': (p: { discordId: string; role?: UserRole; note?: string }, cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:remove': (p: { discordId: string }, cb: AckFn<AllowlistEntry[]>) => void;

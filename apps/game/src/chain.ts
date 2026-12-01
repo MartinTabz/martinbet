@@ -22,27 +22,29 @@ export interface ChainSeed {
   seedHash: string;
 }
 
-async function createChain(tx: Tx) {
+export type ChainGame = 'roulette' | 'crash';
+
+async function createChain(tx: Tx, game: ChainGame) {
   const secret = randomBytes(32).toString('hex');
   let s = secret;
   for (let i = 0; i < CHAIN_LENGTH; i++) s = sha(s);
   const [row] = await tx<{ id: number }[]>`
-    insert into public.seed_chains (secret, length, terminal_hash) values (${secret}, ${CHAIN_LENGTH}, ${s}) returning id`;
-  console.log(`[chain] created chain #${row!.id}, terminal hash ${s}`);
+    insert into public.seed_chains (game, secret, length, terminal_hash) values (${game}, ${secret}, ${CHAIN_LENGTH}, ${s}) returning id`;
+  console.log(`[chain] created ${game} chain #${row!.id}, terminal hash ${s}`);
 }
 
-/** Takes the next unused seed (creating a new chain when the current one runs out). */
-export async function takeNextSeed(tx: Tx): Promise<ChainSeed> {
+/** Takes the next unused seed of the game's chain (creating a new chain when the current one runs out). */
+export async function takeNextSeed(tx: Tx, game: ChainGame): Promise<ChainSeed> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const [row] = await tx<{ id: number; secret: string; length: number; idx: number }[]>`
       update public.seed_chains set next_index = next_index + 1
-      where id = (select id from public.seed_chains where next_index < length order by id limit 1 for update)
+      where id = (select id from public.seed_chains where game = ${game} and next_index < length order by id limit 1 for update)
       returning id, secret, length, next_index - 1 as idx`;
     if (row) {
       const seed = seedAt(row.secret, row.length, row.idx);
       return { chainId: row.id, chainIndex: row.idx, seed, seedHash: sha(seed) };
     }
-    await createChain(tx);
+    await createChain(tx, game);
   }
   throw new Error('could not take a seed');
 }
