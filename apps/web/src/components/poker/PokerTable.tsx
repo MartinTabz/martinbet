@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { Loader2 } from 'lucide-react';
 import { type Card, type PokerCurrency, type PokerView } from '@martinbet/shared';
@@ -9,7 +9,7 @@ import { useGame } from '@/lib/game/store';
 import { PlayingCard } from '@/components/blackjack/PlayingCard';
 import { PokerSeat } from './PokerSeat';
 import { Chips } from './Chips';
-import { chips, seatSpot, slotOf } from './layout';
+import { chips, slotOf, stadiumSpots, towards } from './layout';
 
 const sameCard = (a: Card, b: Card) => a.rank === b.rank && a.suit === b.suit;
 
@@ -25,7 +25,7 @@ function useFelt() {
       const portrait = width / Math.max(1, height) < 0.95;
       const small = width < 640;
       // Room for the seats sitting on the rail.
-      const padX = portrait ? (small ? 46 : 64) : small ? 56 : 84;
+      const padX = portrait ? (small ? 56 : 64) : small ? 56 : 84;
       const padY = portrait ? (small ? 64 : 76) : small ? 58 : 74;
       const aw = Math.max(0, width - 2 * padX);
       const ah = Math.max(0, height - 2 * padY);
@@ -57,27 +57,24 @@ export function PokerTable({ table, onSit }: { table: PokerView; onSit: (seat: n
   const showdown = table.phase === 'showdown';
   const winningCards = showdown ? table.seats.filter((s) => s.won > 0 && s.best).flatMap((s) => s.best!) : [];
 
-  // A point on the oval; `shift` turns it a little along the rail (dealer button next to its seat).
-  const spot = (slot: number, r: number, shift = 0) => {
-    const p = seatSpot(slot, n, r);
-    if (shift) {
-      const a = p.angle + shift;
-      return { x: 50 + 50 * r * Math.cos(a), y: 50 + 50 * r * Math.sin(a) };
-    }
-    return p;
-  };
+  // Seats sit on the outer edge of the rail; bets and the dealer button on the way to the centre.
+  const spots = useMemo(() => stadiumSpots(n, box.w, box.h), [n, box.w, box.h]);
+  const spotOf = (seat: number) => spots[slotOf(seat, n, mine)]!;
 
   return (
     <div ref={ref} className="relative size-full">
       <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ width: box.w, height: box.h }}>
-        {/* rail + felt */}
-        <div className="pk-rail absolute inset-0 rounded-[999px]">
-          <div className="pk-felt absolute inset-[3.2%] rounded-[999px]" />
+        {/* rail + felt (the rail is equally thick all around) */}
+        <div className="pk-rail absolute inset-0 rounded-[999px]" style={{ padding: Math.round(Math.max(7, Math.min(16, Math.min(box.w, box.h) * 0.035))) }}>
+          <div className="pk-felt size-full rounded-[999px]" />
         </div>
 
         {/* center: pots, board, status */}
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 sm:gap-3">
           <Pots table={table} currency={currency} />
+          <span className="pointer-events-none -mb-1 select-none text-lg font-extrabold italic tracking-tight text-white/[0.07] sm:-mb-2 sm:text-3xl" aria-hidden>
+            MartinBet
+          </span>
           <div className="pk-board flex gap-1 sm:gap-1.5">
             {Array.from({ length: 5 }, (_, i) => {
               const c = table.board[i];
@@ -96,7 +93,7 @@ export function PokerTable({ table, onSit }: { table: PokerView; onSit: (seat: n
         {/* bets in front of the seats */}
         {table.seats.map((s) => {
           if (s.bet <= 0) return null;
-          const p = spot(slotOf(s.index, n, mine), box.portrait ? 0.6 : 0.64);
+          const p = towards(spotOf(s.index), box.portrait ? 0.6 : 0.62);
           return (
             <div key={`bet-${s.index}`} className="absolute z-10 -translate-x-1/2 -translate-y-1/2" style={{ left: `${p.x}%`, top: `${p.y}%` }}>
               <Chips amount={s.bet} currency={currency} />
@@ -107,8 +104,10 @@ export function PokerTable({ table, onSit }: { table: PokerView; onSit: (seat: n
         {/* dealer button */}
         {table.button !== null && (
           (() => {
-            const slot = slotOf(table.button, n, mine);
-            const p = spot(slot, box.portrait ? 0.72 : 0.76, (Math.PI * 2) / n / 3.2);
+            const sp = spotOf(table.button);
+            const c = towards(sp, box.portrait ? 0.72 : 0.76);
+            // A little along the rail (clockwise) from its seat.
+            const p = { x: c.x + ((sp.tx * 34) / Math.max(1, box.w)) * 100, y: c.y + ((sp.ty * 34) / Math.max(1, box.h)) * 100 };
             return (
               <div
                 className="absolute z-10 grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-[#d9dadf] bg-white text-[11px] font-black text-[#1b1c22] shadow-lg transition-[left,top] duration-500 sm:size-7 sm:text-xs"
@@ -123,7 +122,7 @@ export function PokerTable({ table, onSit }: { table: PokerView; onSit: (seat: n
 
         {/* seats */}
         {table.seats.map((s) => {
-          const p = spot(slotOf(s.index, n, mine), 1);
+          const p = spotOf(s.index);
           return (
             <div key={s.index} className="absolute z-20 -translate-x-1/2 -translate-y-1/2" style={{ left: `${p.x}%`, top: `${p.y}%` }}>
               <PokerSeat

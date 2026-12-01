@@ -111,7 +111,7 @@ export function ActionBar({ table }: { table: PokerView }) {
                   setInput(toInput(v));
                   play('click');
                 }}
-                className={clsx('btn-ghost h-9 rounded-lg px-2.5 text-xs', to === v && 'border-gold/50 text-gold-hi')}
+                className={clsx('btn-ghost h-9 whitespace-nowrap rounded-lg px-2 text-xs', to === v && 'border-gold/50 text-gold-hi')}
               >
                 {label}
               </button>

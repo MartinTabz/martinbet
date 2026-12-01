@@ -6,7 +6,6 @@ import { MessageCircle, SendHorizontal, X } from 'lucide-react';
 import { CHAT_MAX_LENGTH } from '@martinbet/shared';
 import { sendRoomChat, usePoker } from '@/lib/game/poker';
 import { useGame } from '@/lib/game/store';
-import { Avatar } from '@/components/ui/Avatar';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
 
@@ -40,7 +39,7 @@ export function RoomChat({ onClose }: { onClose?: () => void }) {
 
   return (
     <section className="flex size-full min-h-0 flex-col" aria-label="Chat místnosti">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3">
+      <header className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
         <MessageCircle className="size-4 text-gold" />
         <h2 className="min-w-0 flex-1 truncate text-sm font-bold">Chat{name ? ` · ${name}` : ''}</h2>
         {onClose && (
@@ -55,24 +54,21 @@ export function RoomChat({ onClose }: { onClose?: () => void }) {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
-        className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-3"
+        className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-2.5"
       >
         {messages.length === 0 && <p className="pt-6 text-center text-xs leading-relaxed text-dim">Tady se píše jen v téhle místnosti.</p>}
         {messages.map((m, i) => {
           const prev = messages[i - 1];
           const grouped = prev && prev.user.id === m.user.id && m.createdAt - prev.createdAt < 120_000;
           return (
-            <div key={m.id} className={clsx('flex gap-2', grouped && '-mt-1.5')}>
-              <div className="w-6 shrink-0">{!grouped && <Avatar src={m.user.avatar} name={m.user.name} className="size-6" />}</div>
-              <div className="min-w-0 flex-1">
-                {!grouped && (
-                  <p className="flex items-baseline gap-2 text-xs">
-                    <span className={clsx('truncate font-bold', m.user.id === meId ? 'text-gold-hi' : 'text-fg')}>{m.user.name}</span>
-                    <span className="shrink-0 text-[10px] font-semibold text-dim">{time(m.createdAt)}</span>
-                  </p>
-                )}
-                <p className="break-words text-[13px] leading-snug text-fg/85">{m.body}</p>
-              </div>
+            <div key={m.id} className={clsx('min-w-0', grouped && '-mt-1.5')}>
+              {!grouped && (
+                <p className="flex items-baseline gap-2 text-xs">
+                  <span className={clsx('truncate font-bold', m.user.id === meId ? 'text-gold-hi' : 'text-fg')}>{m.user.name}</span>
+                  <span className="shrink-0 text-[10px] font-semibold text-dim">{time(m.createdAt)}</span>
+                </p>
+              )}
+              <p className="break-words text-[13px] leading-snug text-fg/85">{m.body}</p>
             </div>
           );
         })}

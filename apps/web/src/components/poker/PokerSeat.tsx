@@ -59,8 +59,8 @@ export function PokerSeat({
         aria-label={`Sednout si na místo ${s.index + 1}`}
         title="Sednout si"
       >
-        <span className="flex flex-col items-center text-[10px] font-extrabold uppercase leading-tight">
-          <Plus className="size-4" />
+        <span className="flex flex-col items-center gap-0.5 text-[8px] font-bold uppercase leading-none tracking-wide sm:text-[9px]">
+          <Plus className="size-3.5" />
           Sednout
         </span>
       </button>

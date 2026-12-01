@@ -176,8 +176,8 @@ function MiniTable({ room, hero }: { room: PokerRoom; hero: boolean }) {
   const n = room.config.seats;
   return (
     <div className={clsx('relative w-full', hero ? 'max-w-3xl' : 'max-w-md')} style={{ aspectRatio: hero ? '2.1 / 1' : '1.7 / 1' }}>
-      <div className="pk-rail absolute inset-[10%] rounded-[999px]">
-        <div className="pk-felt absolute inset-[5%] grid place-items-center rounded-[999px]">
+      <div className="pk-rail absolute inset-[10%] rounded-[999px] p-[2.5%]">
+        <div className="pk-felt grid size-full place-items-center rounded-[999px]">
           <span className="select-none text-sm font-extrabold italic tracking-tight text-white/10 sm:text-xl">MartinBet</span>
         </div>
       </div>
