@@ -6,7 +6,7 @@ import { Check, Ban, RotateCcw, Shield, ShieldOff, RefreshCw } from 'lucide-reac
 import { parseMartin, type AdminUser, type UserRole, type UserStatus } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
 import { useGame } from '@/lib/game/store';
-import { Amount } from '@/components/ui/Coin';
+import { Amount, Money } from '@/components/ui/Coin';
 import { Avatar } from '@/components/ui/Avatar';
 
 const STATUS: Record<UserStatus, { label: string; cls: string }> = {
@@ -27,7 +27,7 @@ export function Admin({ selfId }: { selfId: string }) {
     if (status === 'online') void load();
   }, [status, load]);
 
-  async function update(userId: string, patch: { status?: UserStatus; role?: UserRole; grant?: number }) {
+  async function update(userId: string, patch: { status?: UserStatus; role?: UserRole; grant?: number; grantCzk?: number }) {
     setBusy(userId);
     try {
       const u = await request<AdminUser>('admin:update', { userId, ...patch });
@@ -63,16 +63,8 @@ export function Admin({ selfId }: { selfId: string }) {
   );
 }
 
-function UserRow({ u, self, busy, onUpdate }: { u: AdminUser; self: boolean; busy: boolean; onUpdate: (p: { status?: UserStatus; role?: UserRole; grant?: number }) => Promise<boolean> }) {
-  const [grant, setGrant] = useState('');
+function UserRow({ u, self, busy, onUpdate }: { u: AdminUser; self: boolean; busy: boolean; onUpdate: (p: { status?: UserStatus; role?: UserRole; grant?: number; grantCzk?: number }) => Promise<boolean> }) {
   const s = STATUS[u.status];
-
-  async function submitGrant(sign: 1 | -1) {
-    const c = parseMartin(grant);
-    if (!c) return;
-    if (await onUpdate({ grant: sign * c })) setGrant('');
-  }
-
   return (
     <li className={clsx('flex flex-col gap-3 px-5 py-4 lg:flex-row lg:items-center', busy && 'opacity-60')}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -92,18 +84,13 @@ function UserRow({ u, self, busy, onUpdate }: { u: AdminUser; self: boolean; bus
         <span className={clsx('ml-auto rounded-md border px-2 py-0.5 text-xs font-bold lg:ml-3', s.cls)}>{s.label}</span>
       </div>
 
-      <Amount cents={u.balance} className="w-36 font-bold" />
-
-      <div className="flex items-center gap-1.5">
-        <input
-          value={grant}
-          onChange={(e) => setGrant(e.target.value)}
-          placeholder="Martinů"
-          inputMode="decimal"
-          className="h-9 w-24 rounded-md border border-line bg-bg px-2 text-sm font-semibold outline-none focus:border-gold/60"
-        />
-        <button onClick={() => submitGrant(1)} disabled={busy || !grant} className="btn-ghost h-9 rounded-md px-2.5 text-sm text-green-hi">+</button>
-        <button onClick={() => submitGrant(-1)} disabled={busy || !grant} className="btn-ghost h-9 rounded-md px-2.5 text-sm text-red-hi">−</button>
+      <div className="flex flex-col gap-2 sm:flex-row sm:gap-4">
+        <Grant label="Martinů" busy={busy} onGrant={(c) => onUpdate({ grant: c })}>
+          <Amount cents={u.balance} className="font-bold" />
+        </Grant>
+        <Grant label="Kč" busy={busy} silver onGrant={(c) => onUpdate({ grantCzk: c })}>
+          <Money cents={u.balanceCzk ?? 0} currency="czk" className="font-bold" />
+        </Grant>
       </div>
 
       <div className="flex flex-wrap gap-1.5 lg:w-64 lg:justify-end">
@@ -130,5 +117,30 @@ function UserRow({ u, self, busy, onUpdate }: { u: AdminUser; self: boolean; bus
         )}
       </div>
     </li>
+  );
+}
+
+/** Balance with +/− for one currency. */
+function Grant({ label, busy, silver, onGrant, children }: { label: string; busy: boolean; silver?: boolean; onGrant: (cents: number) => Promise<boolean>; children: React.ReactNode }) {
+  const [grant, setGrant] = useState('');
+  async function submit(sign: 1 | -1) {
+    const c = parseMartin(grant);
+    if (!c) return;
+    if (await onGrant(sign * c)) setGrant('');
+  }
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="w-32 shrink-0">{children}</span>
+      <input
+        value={grant}
+        onChange={(e) => setGrant(e.target.value)}
+        placeholder={label}
+        inputMode="decimal"
+        aria-label={`Přidat nebo odebrat ${label}`}
+        className={clsx('h-9 w-20 rounded-md border border-line bg-bg px-2 text-sm font-semibold outline-none', silver ? 'focus:border-silver/60' : 'focus:border-gold/60')}
+      />
+      <button onClick={() => submit(1)} disabled={busy || !grant} className="btn-ghost h-9 rounded-md px-2.5 text-sm text-green-hi">+</button>
+      <button onClick={() => submit(-1)} disabled={busy || !grant} className="btn-ghost h-9 rounded-md px-2.5 text-sm text-red-hi">−</button>
+    </div>
   );
 }

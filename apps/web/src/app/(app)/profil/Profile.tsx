@@ -6,7 +6,7 @@ import clsx from 'clsx';
 import { formatMartin, type LedgerItem, type MyStats } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
 import { useGame } from '@/lib/game/store';
-import { Amount } from '@/components/ui/Coin';
+import { Amount, Money } from '@/components/ui/Coin';
 import { Avatar } from '@/components/ui/Avatar';
 
 const REASON: Record<LedgerItem['reason'], string> = {
@@ -15,11 +15,14 @@ const REASON: Record<LedgerItem['reason'], string> = {
   payout: 'Výhra',
   refund: 'Vrácení sázky',
   admin: 'Úprava od admina',
+  buyin: 'Buy-in (poker)',
+  cashout: 'Výběr ze stolu',
 };
 
 export function Profile() {
   const me = useGame((s) => s.me);
   const balance = useGame((s) => s.balance);
+  const balanceCzk = useGame((s) => s.balanceCzk);
   const status = useGame((s) => s.status);
   const [stats, setStats] = useState<MyStats | null>(null);
   const [items, setItems] = useState<LedgerItem[]>([]);
@@ -53,9 +56,10 @@ export function Profile() {
           <h1 className="truncate text-xl font-extrabold">{me?.name ?? '…'}</h1>
           <p className="text-sm text-muted">{me?.role === 'admin' ? 'Admin' : 'Hráč'}</p>
         </div>
-        <div className="text-right">
+        <div className="flex flex-col items-end gap-1 text-right">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted">Zůstatek</p>
           <Amount cents={balance} className="text-xl font-extrabold" coinClass="size-5" />
+          {balanceCzk > 0 && <Money cents={balanceCzk} currency="czk" className="text-base font-extrabold" />}
         </div>
       </div>
 
@@ -78,6 +82,8 @@ export function Profile() {
             const plinkoDrop = it.ref?.startsWith('plinko:') ? it.ref.slice(7) : null;
             const crashRound = it.ref?.startsWith('crash:') ? it.ref.slice(6) : null;
             const bjtRound = it.ref?.startsWith('bjstul:') ? it.ref.slice(7) : null;
+            const pokerTable = it.ref?.startsWith('poker:') ? it.ref.slice(6) : null;
+            const czk = it.currency === 'czk';
             return (
               <li key={it.id} className="flex items-center gap-3 px-5 py-3 text-sm">
                 <div className="min-w-0 flex-1">
@@ -98,6 +104,11 @@ export function Profile() {
                         Blackjack stůl #{bjtRound}
                       </Link>
                     )}
+                    {pokerTable && (
+                      <Link href={`/poker/${pokerTable}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
+                        Poker · místnost #{pokerTable}
+                      </Link>
+                    )}
                     {crashRound && (
                       <Link href={`/ferovost?crash=${crashRound}`} className="ml-2 text-xs font-semibold text-dim hover:text-gold">
                         Crash #{crashRound}
@@ -116,11 +127,15 @@ export function Profile() {
                   </p>
                   <p className="text-xs text-dim">{new Date(it.createdAt).toLocaleString('cs-CZ')}</p>
                 </div>
-                <span className={clsx('font-bold tabular-nums', it.delta > 0 ? 'text-green-hi' : 'text-fg')}>
+                <span className={clsx('font-bold tabular-nums', it.delta > 0 ? 'text-green-hi' : czk ? 'text-silver' : 'text-fg')}>
                   {it.delta > 0 ? '+' : it.delta < 0 ? '−' : '±'}
                   {formatMartin(Math.abs(it.delta))}
+                  {czk && <span className="ml-1 text-xs font-extrabold text-silver">Kč</span>}
                 </span>
-                <span className="hidden w-28 text-right text-xs tabular-nums text-dim sm:block">{formatMartin(it.balanceAfter)}</span>
+                <span className="hidden w-28 text-right text-xs tabular-nums text-dim sm:block">
+                  {formatMartin(it.balanceAfter)}
+                  {czk && ' Kč'}
+                </span>
               </li>
             );
           })}

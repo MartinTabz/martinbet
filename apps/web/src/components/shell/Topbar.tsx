@@ -4,12 +4,13 @@ import Link from 'next/link';
 import { LogOut, Menu, Plus, Volume2, VolumeX } from 'lucide-react';
 import { useGame } from '@/lib/game/store';
 import { play, useSound } from '@/lib/sound';
-import { Amount } from '@/components/ui/Coin';
+import { Amount, Money } from '@/components/ui/Coin';
 import { Avatar } from '@/components/ui/Avatar';
 import { Logo } from '@/components/ui/Logo';
 
 export function Topbar({ name, avatar, onMenu }: { name: string; avatar: string | null; onMenu: () => void }) {
   const balance = useGame((s) => s.balance);
+  const balanceCzk = useGame((s) => s.balanceCzk);
   const ready = useGame((s) => s.me !== null);
   const muted = useSound((s) => s.muted);
   const setMuted = useSound((s) => s.setMuted);
@@ -23,6 +24,14 @@ export function Topbar({ name, avatar, onMenu }: { name: string; avatar: string 
       </Link>
 
       <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+        {balanceCzk > 0 && (
+          <span
+            className="flex h-10 items-center rounded-lg border border-silver/25 bg-bg px-2.5 text-sm font-bold sm:px-3"
+            title="Kč – hraje se o ně jen proti ostatním hráčům (poker)"
+          >
+            <Money cents={balanceCzk} currency="czk" />
+          </span>
+        )}
         <div className="flex h-10 items-stretch overflow-hidden rounded-lg border border-line bg-bg">
           <span className="flex items-center px-2.5 text-sm font-bold sm:px-4">
             {ready ? <Amount cents={balance} /> : <span className="h-4 w-20 animate-pulse rounded bg-raised" />}

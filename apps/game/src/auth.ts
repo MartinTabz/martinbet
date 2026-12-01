@@ -16,9 +16,9 @@ export async function verifyToken(token: string): Promise<string> {
 }
 
 export async function loadMe(userId: string): Promise<Me | null> {
-  const [row] = await sql<{ id: string; username: string; avatar_url: string | null; role: Me['role']; status: Me['status']; balance: number }[]>`
+  const [row] = await sql<{ id: string; username: string; avatar_url: string | null; role: Me['role']; status: Me['status']; balance: number; balance_czk: number }[]>`
     update public.profiles set last_seen_at = now() where id = ${userId}
-    returning id, username, avatar_url, role, status, balance`;
+    returning id, username, avatar_url, role, status, balance, balance_czk`;
   if (!row) return null;
-  return { id: row.id, name: row.username, avatar: row.avatar_url, role: row.role, status: row.status, balance: row.balance };
+  return { id: row.id, name: row.username, avatar: row.avatar_url, role: row.role, status: row.status, balance: row.balance, balanceCzk: row.balance_czk };
 }

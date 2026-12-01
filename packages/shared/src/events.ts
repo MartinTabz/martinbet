@@ -4,6 +4,7 @@ import type { BjAction, BjResponse, BjState, BjVerify } from './blackjack';
 import type { PlinkoResponse, PlinkoRisk, PlinkoVerify } from './plinko';
 import type { CrashBetView, CrashEnd, CrashRoundView, CrashState, CrashVerify } from './crash';
 import type { BjtAction, BjtState, BjtVerify, BjtView } from './bjtable';
+import type { PokerActionType, PokerConfig, PokerHole, PokerRoom, PokerState, PokerVerify, PokerView } from './poker';
 
 export type UserRole = 'player' | 'admin';
 export type UserStatus = 'pending' | 'active' | 'banned';
@@ -73,6 +74,8 @@ export interface Me {
   role: UserRole;
   status: UserStatus;
   balance: number;
+  /** Kč – only an admin can add them, playable only against other players (poker). */
+  balanceCzk: number;
 }
 
 export interface ChatMessage {
@@ -107,7 +110,8 @@ export interface LedgerItem {
   id: number;
   delta: number;
   balanceAfter: number;
-  reason: 'deposit' | 'bet' | 'payout' | 'refund' | 'admin';
+  reason: 'deposit' | 'bet' | 'payout' | 'refund' | 'admin' | 'buyin' | 'cashout';
+  currency: 'martin' | 'czk';
   ref: string | null;
   createdAt: string;
 }
@@ -132,7 +136,7 @@ export interface FairRound extends FinishedRound {
 
 export interface ChainInfo {
   id: number;
-  game: 'roulette' | 'crash' | 'blackjack';
+  game: 'roulette' | 'crash' | 'blackjack' | 'poker';
   length: number;
   used: number;
   terminalHash: string;
@@ -147,6 +151,7 @@ export interface AdminUser {
   role: UserRole;
   status: UserStatus;
   balance: number;
+  balanceCzk: number;
   createdAt: string;
   online: boolean;
 }
@@ -177,6 +182,15 @@ export interface ServerToClient {
   'crash:idle': () => void;
   /** Blackjack table: the whole table after every change, only to sockets that joined (`bjt:join`). */
   'bjt:table': (t: BjtView) => void;
+  /** Kč balance (only for the player). */
+  balanceCzk: (balance: number) => void;
+  /** Poker: public table view, only to sockets that joined the room (`poker:join`). */
+  'poker:table': (t: PokerView) => void;
+  /** Poker: my hole cards (only to the player). */
+  'poker:hole': (h: PokerHole) => void;
+  'poker:chat': (m: { tableId: number; message: ChatMessage }) => void;
+  /** Poker lobby: all rooms, only to sockets in the lobby (`poker:lobby`). */
+  'poker:rooms': (rooms: PokerRoom[]) => void;
 }
 
 export interface ClientToServer {
@@ -215,11 +229,24 @@ export interface ClientToServer {
   'bjt:action': (p: { seat: number; action: BjtAction }, cb: AckFn<{ balance?: number }>) => void;
   'bjt:insurance': (p: { seat: number; take: boolean }, cb: AckFn<{ balance?: number }>) => void;
   'bjt:verify': (p: { id: number }, cb: AckFn<BjtVerify>) => void;
+  'poker:lobby': (cb: AckFn<PokerRoom[]>) => void;
+  'poker:lobby:leave': () => void;
+  'poker:join': (p: { tableId: number }, cb: AckFn<PokerState>) => void;
+  'poker:leave': (p: { tableId: number }) => void;
+  'poker:sit': (p: { tableId: number; seat: number; buyIn: number }, cb: AckFn<{ balance: number }>) => void;
+  'poker:stand': (p: { tableId: number }, cb: AckFn<null>) => void;
+  'poker:topup': (p: { tableId: number; amount: number }, cb: AckFn<{ balance: number }>) => void;
+  'poker:sitout': (p: { tableId: number; out: boolean }, cb: AckFn<null>) => void;
+  'poker:act': (p: { tableId: number; action: PokerActionType; to?: number }, cb: AckFn<null>) => void;
+  'poker:chat': (p: { tableId: number; body: string }, cb: AckFn<ChatMessage>) => void;
+  'poker:verify': (p: { id: number }, cb: AckFn<PokerVerify>) => void;
+  'poker:create': (p: PokerConfig, cb: AckFn<PokerRoom>) => void;
+  'poker:close': (p: { tableId: number }, cb: AckFn<null>) => void;
   'admin:allowlist': (cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:add': (p: { discordId: string; role?: UserRole; note?: string }, cb: AckFn<AllowlistEntry[]>) => void;
   'admin:allowlist:remove': (p: { discordId: string }, cb: AckFn<AllowlistEntry[]>) => void;
   'admin:update': (
-    p: { userId: string; status?: UserStatus; role?: UserRole; grant?: number },
+    p: { userId: string; status?: UserStatus; role?: UserRole; grant?: number; grantCzk?: number },
     cb: AckFn<AdminUser>,
   ) => void;
 }

@@ -68,6 +68,7 @@ export function getSocket(): GameSocket {
     set({
       me: st.me,
       balance: st.me.balance,
+      balanceCzk: st.me.balanceCzk ?? 0,
       round: st.round,
       history: st.history,
       online: st.online,
@@ -118,6 +119,7 @@ export function getSocket(): GameSocket {
     }
   });
   s.on('balance', (balance) => set({ balance }));
+  s.on('balanceCzk', (balanceCzk) => set({ balanceCzk }));
   s.on('online', (online) => set({ online }));
   s.on('notice', (text) => get().pushToast({ kind: 'info', text }));
 

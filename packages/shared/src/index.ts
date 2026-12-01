@@ -7,3 +7,4 @@ export * from './blackjack';
 export * from './plinko';
 export * from './crash';
 export * from './bjtable';
+export * from './poker';

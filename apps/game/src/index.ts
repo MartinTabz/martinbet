@@ -14,6 +14,8 @@ import { Crash } from './crash';
 import { BjTable } from './bjtable';
 import { bjtStore, verify as bjtVerify } from './bjtable-db';
 import { fetchDrand } from './drand';
+import { PokerRooms, PokerTable } from './poker';
+import { cancelOpenHands, closeTable, createTable, loadTables, pokerStore, verify as pokerVerify } from './poker-db';
 
 interface SocketData {
   me: Me;
@@ -88,6 +90,38 @@ const bjt = new BjTable(bjtStore, (round) => fetchDrand(round, 20_000), {
   balance: (userId, balance) => io.to(userRoom(userId)).emit('balance', balance),
   notice: (msg) => io.to(BJT_ROOM).emit('notice', msg),
 });
+
+const POKER_LOBBY = 'poker-lobby';
+const pokerRoom = (id: number) => `poker:${id}`;
+let lobbyTimer: NodeJS.Timeout | null = null;
+/** Lobby updates at most every 300 ms. */
+const pushLobby = () => {
+  lobbyTimer ??= setTimeout(() => {
+    lobbyTimer = null;
+    io.to(POKER_LOBBY).emit('poker:rooms', poker.rooms());
+  }, 300);
+};
+const poker: PokerRooms = new PokerRooms(
+  (id, config, seated) =>
+    new PokerTable(
+      id,
+      config,
+      pokerStore,
+      (round) => fetchDrand(round, 20_000),
+      {
+        table: (v) => io.to(pokerRoom(id)).emit('poker:table', v),
+        hole: (userId, hole) => io.to(userRoom(userId)).emit('poker:hole', hole),
+        balance: (userId, currency, balance) => io.to(userRoom(userId)).emit(currency === 'czk' ? 'balanceCzk' : 'balance', balance),
+        notice: (msg) => io.to(pokerRoom(id)).emit('notice', msg),
+        lobby: pushLobby,
+        closed: (tableId) => {
+          poker.remove(tableId);
+          pushLobby();
+        },
+      },
+      seated,
+    ),
+);
 
 function errorText(e: unknown): string {
   if (e instanceof BetError || e instanceof wallet.UserError) return e.message;
@@ -247,6 +281,76 @@ io.on('connection', (socket: Sock) => {
   );
   socket.on('bjt:verify', (p, cb) => handle(cb, () => bjtVerify(p?.id)));
 
+  socket.on('poker:lobby', (cb) =>
+    handle(cb, async () => {
+      await socket.join(POKER_LOBBY);
+      return poker.rooms();
+    }),
+  );
+  socket.on('poker:lobby:leave', () => void socket.leave(POKER_LOBBY));
+  socket.on('poker:join', (p, cb) =>
+    handle(cb, async () => {
+      const t = poker.get(p?.tableId);
+      await socket.join(pokerRoom(t.id));
+      t.join(me.id, socket.id);
+      const chat = await recentChat(pokerRoom(t.id));
+      return { table: t.view(), hole: t.holeOf(me.id), chat, serverTime: Date.now() };
+    }),
+  );
+  socket.on('poker:leave', (p) => {
+    const t = poker.find(p?.tableId);
+    if (!t) return;
+    void socket.leave(pokerRoom(t.id));
+    t.part(me.id, socket.id);
+  });
+  socket.on('poker:sit', (p, cb) =>
+    handle(cb, async () => {
+      const t = poker.get(p?.tableId);
+      const res = await t.sit(publicUser(me), Number(p?.seat), Number(p?.buyIn));
+      io.to(userRoom(me.id)).except(socket.id).emit(t.config.currency === 'czk' ? 'balanceCzk' : 'balance', res.balance);
+      return res;
+    }),
+  );
+  socket.on('poker:topup', (p, cb) =>
+    handle(cb, async () => {
+      const t = poker.get(p?.tableId);
+      const res = await t.topUp(me.id, Number(p?.amount));
+      io.to(userRoom(me.id)).except(socket.id).emit(t.config.currency === 'czk' ? 'balanceCzk' : 'balance', res.balance);
+      return res;
+    }),
+  );
+  socket.on('poker:stand', (p, cb) => handle(cb, () => poker.get(p?.tableId).stand(me.id)));
+  socket.on('poker:sitout', (p, cb) => handle(cb, () => poker.get(p?.tableId).sitOut(me.id, p?.out === true)));
+  socket.on('poker:act', (p, cb) => handle(cb, () => poker.get(p?.tableId).act(me.id, p?.action, p?.to)));
+  socket.on('poker:chat', (p, cb) =>
+    handle(cb, async () => {
+      const t = poker.get(p?.tableId);
+      const message = await sendChat(publicUser(me), p?.body, pokerRoom(t.id));
+      io.to(pokerRoom(t.id)).emit('poker:chat', { tableId: t.id, message });
+      return message;
+    }),
+  );
+  socket.on('poker:verify', (p, cb) => handle(cb, () => pokerVerify(p?.id)));
+  socket.on('poker:create', (p, cb) =>
+    handle(cb, async () => {
+      requireAdmin();
+      const { id, config } = await createTable(p, me.id);
+      const t = poker.add(id, config);
+      pushLobby();
+      return t.room();
+    }),
+  );
+  socket.on('poker:close', (p, cb) =>
+    handle(cb, async () => {
+      requireAdmin();
+      const t = poker.get(p?.tableId);
+      await closeTable(t.id);
+      await t.close();
+      pushLobby();
+      return null;
+    }),
+  );
+
   socket.on('chat:send', (p, cb) =>
     handle(cb, async () => {
       const msg = await sendChat(publicUser(me), p?.body);
@@ -306,6 +410,7 @@ io.on('connection', (socket: Sock) => {
       requireAdmin();
       const user = await wallet.adminUpdate(me.id, p, isOnline);
       if (p.grant) io.to(userRoom(user.id)).emit('balance', user.balance);
+      if (p.grantCzk) io.to(userRoom(user.id)).emit('balanceCzk', user.balanceCzk);
       if (user.status !== 'active') io.in(userRoom(user.id)).disconnectSockets(true);
       return user;
     }),
@@ -313,6 +418,7 @@ io.on('connection', (socket: Sock) => {
 
   socket.on('disconnect', () => {
     bjt.part(me.id, socket.id);
+    for (const t of poker.all()) t.part(me.id, socket.id);
     const n = (online.get(me.id) ?? 1) - 1;
     if (n <= 0) online.delete(me.id);
     else online.set(me.id, n);
@@ -327,6 +433,9 @@ async function main() {
   await roulette.start();
   await crash.start();
   await bjt.recover();
+  await cancelOpenHands();
+  for (const t of await loadTables()) poker.add(t.id, t.config, t.seated, t.closing);
+  poker.startSweeping();
   httpServer.listen(env.PORT, () => console.log(`[game] listening on :${env.PORT}`));
 }
 

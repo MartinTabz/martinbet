@@ -17,6 +17,8 @@ interface GameStore {
   offset: number;
   me: Me | null;
   balance: number;
+  /** Kč (admin-only currency for PvP games). */
+  balanceCzk: number;
   round: RoundView | null;
   history: HistoryItem[];
   online: number;
@@ -34,6 +36,7 @@ export const useGame = create<GameStore>((set) => ({
   offset: 0,
   me: null,
   balance: 0,
+  balanceCzk: 0,
   round: null,
   history: [],
   online: 0,

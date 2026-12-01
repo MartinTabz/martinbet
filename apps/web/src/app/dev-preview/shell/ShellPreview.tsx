@@ -15,7 +15,7 @@ export function ShellPreview() {
       const now = Date.now();
       useGame.setState({
         status: 'online',
-        me: { id: 'u0', name: NAMES[0]!, avatar: null, role: 'admin', status: 'active', balance: 4_730_00 },
+        me: { id: 'u0', name: NAMES[0]!, avatar: null, role: 'admin', status: 'active', balance: 4_730_00, balanceCzk: 0 },
         balance: 4_730_00,
         online: 6,
         history: Array.from({ length: 40 }, (_, i) => ({ id: i + 1, number: (i * 7 + 3) % 15, color: colorOf((i * 7 + 3) % 15) })),

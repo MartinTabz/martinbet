@@ -47,3 +47,18 @@ export function toInput(cents: number): string {
   const frac = cents % CENTS;
   return frac === 0 ? String(whole) : `${whole},${String(frac).padStart(2, '0')}`;
 }
+
+export type Currency = 'martin' | 'czk';
+
+/** 34700 → "347 Kč", 34756 → "347,56 Kč" */
+export function czk(cents: number): string {
+  return `${formatMartinShort(cents)} Kč`;
+}
+
+/** Amount with the word of its currency. */
+export function money(cents: number, currency: Currency): string {
+  return currency === 'czk' ? czk(cents) : martins(cents);
+}
+
+/** "Martinů" / "Kč" – for messages like "Nemáš dost …". */
+export const currencyName = (currency: Currency) => (currency === 'czk' ? 'Kč' : 'Martinů');

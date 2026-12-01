@@ -55,11 +55,11 @@ export async function deposit(userId: string, amount: number) {
 }
 
 export async function ledger(userId: string, before?: number): Promise<LedgerItem[]> {
-  const rows = await sql<{ id: number; delta: number; balance_after: number; reason: LedgerItem['reason']; ref: string | null; created_at: Date }[]>`
-    select id, delta, balance_after, reason, ref, created_at from public.ledger
+  const rows = await sql<{ id: number; delta: number; balance_after: number; reason: LedgerItem['reason']; currency: LedgerItem['currency']; ref: string | null; created_at: Date }[]>`
+    select id, delta, balance_after, reason, currency, ref, created_at from public.ledger
     where user_id = ${userId} ${before ? sql`and id < ${before}` : sql``}
     order by id desc limit 50`;
-  return rows.map((r) => ({ id: r.id, delta: r.delta, balanceAfter: r.balance_after, reason: r.reason, ref: r.ref, createdAt: r.created_at.toISOString() }));
+  return rows.map((r) => ({ id: r.id, delta: r.delta, balanceAfter: r.balance_after, reason: r.reason, currency: r.currency, ref: r.ref, createdAt: r.created_at.toISOString() }));
 }
 
 export async function stats(userId: string): Promise<MyStats> {
@@ -109,23 +109,23 @@ export async function chains(): Promise<ChainInfo[]> {
 
 // --- admin -------------------------------------------------------------------
 
-type ProfileRow = { id: string; username: string; avatar_url: string | null; discord_id: string | null; role: UserRole; status: UserStatus; balance: number; created_at: Date };
+type ProfileRow = { id: string; username: string; avatar_url: string | null; discord_id: string | null; role: UserRole; status: UserStatus; balance: number; balance_czk: number; created_at: Date };
 
 const toAdminUser = (r: ProfileRow, online: (id: string) => boolean): AdminUser => ({
   id: r.id, name: r.username, avatar: r.avatar_url, discordId: r.discord_id, role: r.role, status: r.status,
-  balance: r.balance, createdAt: r.created_at.toISOString(), online: online(r.id),
+  balance: r.balance, balanceCzk: r.balance_czk, createdAt: r.created_at.toISOString(), online: online(r.id),
 });
 
 export async function adminUsers(online: (id: string) => boolean): Promise<AdminUser[]> {
   const rows = await sql<ProfileRow[]>`
-    select id, username, avatar_url, discord_id, role, status, balance, created_at from public.profiles
+    select id, username, avatar_url, discord_id, role, status, balance, balance_czk, created_at from public.profiles
     order by (status = 'pending') desc, created_at desc`;
   return rows.map((r) => toAdminUser(r, online));
 }
 
 export async function adminUpdate(
   actorId: string,
-  p: { userId: string; status?: UserStatus; role?: UserRole; grant?: number },
+  p: { userId: string; status?: UserStatus; role?: UserRole; grant?: number; grantCzk?: number },
   online: (id: string) => boolean,
 ): Promise<AdminUser> {
   if (p.userId === actorId && (p.status && p.status !== 'active' || p.role && p.role !== 'admin')) {
@@ -134,6 +134,7 @@ export async function adminUpdate(
   if (p.status && !['pending', 'active', 'banned'].includes(p.status)) throw new UserError('Neplatný stav.');
   if (p.role && !['player', 'admin'].includes(p.role)) throw new UserError('Neplatná role.');
   if (p.grant !== undefined && (!Number.isSafeInteger(p.grant) || p.grant === 0)) throw new UserError('Neplatná částka.');
+  if (p.grantCzk !== undefined && (!Number.isSafeInteger(p.grantCzk) || p.grantCzk === 0)) throw new UserError('Neplatná částka.');
 
   return sql.begin(async (tx) => {
     if (p.status) {
@@ -150,8 +151,16 @@ export async function adminUpdate(
       await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref)
                values (${p.userId}, ${p.grant}, ${u.balance}, 'admin', ${'admin:' + actorId})`;
     }
+    if (p.grantCzk) {
+      const [u] = await tx<{ balance: number }[]>`
+        update public.profiles set balance_czk = balance_czk + ${p.grantCzk}
+        where id = ${p.userId} and balance_czk + ${p.grantCzk} >= 0 returning balance_czk as balance`;
+      if (!u) throw new UserError('Zůstatek Kč by šel do mínusu.');
+      await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref, currency)
+               values (${p.userId}, ${p.grantCzk}, ${u.balance}, 'admin', ${'admin:' + actorId}, 'czk')`;
+    }
     const [row] = await tx<ProfileRow[]>`
-      select id, username, avatar_url, discord_id, role, status, balance, created_at from public.profiles where id = ${p.userId}`;
+      select id, username, avatar_url, discord_id, role, status, balance, balance_czk, created_at from public.profiles where id = ${p.userId}`;
     if (!row) throw new UserError('Uživatel neexistuje.');
     return toAdminUser(row, online);
   });
