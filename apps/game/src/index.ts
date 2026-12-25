@@ -1,10 +1,14 @@
 import { createServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
-import type { Ack, ChatMessage, ClientToServer, Me, PublicUser, ServerToClient } from '@martinbet/shared';
+import type { ChatMessage, ClientToServer, Me, PublicUser, ServerToClient } from '@martinbet/shared';
 import { env } from './env';
 import { sql } from './db';
+import { handle } from './ack';
 import { loadMe, verifyToken } from './auth';
-import { BetError, Roulette } from './roulette';
+import { UserError } from './errors';
+import { toId } from './ids';
+import { retry, sleep } from './retry';
+import { Roulette } from './roulette';
 import * as wallet from './wallet';
 import { recentChat, sendChat } from './chat';
 import * as mines from './mines';
@@ -51,6 +55,32 @@ const broadcastOnline = () => io.emit('online', online.size);
 
 const publicUser = (me: Me): PublicUser => ({ id: me.id, name: me.name, avatar: me.avatar });
 const userRoom = (id: string) => `u:${id}`;
+
+/** Sends the player's pages what he really has, as soon as the database answers. */
+const resendBalances = (userId: string) =>
+  void retry(() => wallet.standing(userId), 6, 1000)
+    .then((now) => {
+      if (!now) return;
+      io.to(userRoom(userId)).emit('balance', now.balance);
+      io.to(userRoom(userId)).emit('balanceCzk', now.balanceCzk);
+    })
+    .catch((e) => console.error('[balance]', userId, e));
+
+/**
+ * `handle` for everything that moves the money of `userId`. When the database fails, the change may be
+ * written although its answer got lost: the player must not repeat it blindly and needs to see his real balance.
+ */
+const handleMoney = <T>(userId: unknown, cb: unknown, fn: () => Promise<T>) =>
+  handle(cb, async () => {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof UserError) throw e;
+      console.error('[money]', userId, e);
+      if (typeof userId === 'string') resendBalances(userId);
+      throw new UserError('Něco se pokazilo. Než to zkusíš znovu, podívej se na zůstatek.');
+    }
+  });
 
 const roulette = new Roulette({
   newRound: (r) => io.emit('round:new', r),
@@ -124,28 +154,12 @@ const poker: PokerRooms = new PokerRooms(
     ),
 );
 
-function errorText(e: unknown): string {
-  if (e instanceof BetError || e instanceof wallet.UserError) return e.message;
-  console.error(e);
-  return 'Něco se pokazilo, zkus to znovu.';
-}
-
-/** Wraps a handler so it always answers with an Ack and never throws. */
-function handle<T>(cb: unknown, fn: () => Promise<T>) {
-  if (typeof cb !== 'function') return;
-  const reply = cb as (r: Ack<T>) => void;
-  fn().then(
-    (data) => reply({ ok: true, data }),
-    (e) => reply({ ok: false, error: errorText(e) }),
-  );
-}
-
 io.use(async (socket, next) => {
+  const token = (socket.handshake.auth as { token?: unknown }).token;
+  if (typeof token !== 'string') return next(new Error('unauthorized'));
   try {
-    const token = (socket.handshake.auth as { token?: unknown }).token;
-    if (typeof token !== 'string') return next(new Error('unauthorized'));
     const userId = await verifyToken(token);
-    const me = await loadMe(userId);
+    const me = userId === null ? null : await loadMe(userId);
     if (!me) return next(new Error('unauthorized'));
     if (me.status !== 'active') return next(new Error(me.status));
     socket.data.me = me;
@@ -154,8 +168,14 @@ io.use(async (socket, next) => {
       return [];
     });
     next();
-  } catch {
-    next(new Error('unauthorized'));
+  } catch (e) {
+    // The database or the public keys are out of reach. The login is fine, so the browser must not be sent to /login.
+    console.error('[auth] handshake', e);
+    // Closing the connection makes socket.io in the browser try again by itself (a refusal would not, and tabs that
+    // were opened before 'unavailable' existed would stay offline). The pause keeps it from trying all the time.
+    await sleep(2000);
+    socket.conn.close();
+    next(new Error('unavailable'));
   }
 });
 
@@ -174,25 +194,34 @@ io.on('connection', (socket: Sock) => {
     me,
     chat,
   });
+  // A payout or a ban that came between the handshake and joining the room did not reach this socket.
+  void wallet
+    .standing(me.id)
+    .then((now) => {
+      if (now?.status !== 'active') return void socket.disconnect(true);
+      socket.emit('balance', now.balance);
+      socket.emit('balanceCzk', now.balanceCzk);
+    })
+    .catch((e) => console.error('[balance]', me.id, e));
 
   const pushBalance = (balance: number) => io.to(userRoom(me.id)).except(socket.id).emit('balance', balance);
   socket.on('mines:state', (cb) => handle(cb, async () => mines.state(me.id)));
   socket.on('mines:start', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await mines.start(me.id, p ?? {});
       pushBalance(res.balance);
       return res;
     }),
   );
   socket.on('mines:reveal', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await mines.reveal(me.id, p?.tile);
       if ('balance' in res && typeof res.balance === 'number') pushBalance(res.balance);
       return res;
     }),
   );
   socket.on('mines:cashout', (cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await mines.cashout(me.id);
       pushBalance(res.balance);
       return res;
@@ -202,14 +231,14 @@ io.on('connection', (socket: Sock) => {
 
   socket.on('bj:state', (cb) => handle(cb, async () => bj.state(me.id)));
   socket.on('bj:start', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await bj.start(me.id, p ?? {});
       if (typeof res.balance === 'number') pushBalance(res.balance);
       return res;
     }),
   );
   socket.on('bj:action', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await bj.action(me.id, p?.action);
       if (typeof res.balance === 'number') pushBalance(res.balance);
       return res;
@@ -219,7 +248,7 @@ io.on('connection', (socket: Sock) => {
 
   socket.on('plinko:state', (cb) => handle(cb, async () => plinko.state(me.id)));
   socket.on('plinko:drop', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await plinko.drop(me.id, p ?? {});
       pushBalance(res.balance);
       return res;
@@ -229,7 +258,7 @@ io.on('connection', (socket: Sock) => {
 
   socket.on('dice:state', (cb) => handle(cb, async () => dice.state(me.id)));
   socket.on('dice:bet', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await dice.bet(me.id, p ?? {});
       pushBalance(res.balance);
       return res;
@@ -246,7 +275,7 @@ io.on('connection', (socket: Sock) => {
   );
   socket.on('crash:leave', () => void socket.leave(CRASH_ROOM));
   socket.on('crash:bet', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const auto = p?.auto === null || p?.auto === undefined ? null : Number(p.auto);
       const res = await crash.placeBet(publicUser(me), Number(p?.amount), auto);
       pushBalance(res.balance);
@@ -270,21 +299,21 @@ io.on('connection', (socket: Sock) => {
   socket.on('bjt:sit', (p, cb) => handle(cb, () => bjt.sit(publicUser(me), Number(p?.seat))));
   socket.on('bjt:unseat', (p, cb) => handle(cb, () => bjt.unseat(me.id, Number(p?.seat))));
   socket.on('bjt:bet', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await bjt.bet(publicUser(me), Number(p?.seat), Number(p?.amount));
       pushBalance(res.balance);
       return res;
     }),
   );
   socket.on('bjt:action', (p, cb) =>
-    handle(cb, async () => {
-      const res = await bjt.action(me.id, Number(p?.seat), p?.action);
+    handleMoney(me.id, cb, async () => {
+      const res = await bjt.action(me.id, Number(p?.seat), p?.action, p?.deadline);
       if (typeof res.balance === 'number') pushBalance(res.balance);
       return res;
     }),
   );
   socket.on('bjt:insurance', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await bjt.insurance(me.id, Number(p?.seat), p?.take === true);
       if (typeof res.balance === 'number') pushBalance(res.balance);
       return res;
@@ -304,7 +333,10 @@ io.on('connection', (socket: Sock) => {
       const t = poker.get(p?.tableId);
       await socket.join(pokerRoom(t.id));
       t.join(me.id, socket.id);
-      const chat = await recentChat(pokerRoom(t.id));
+      const chat = await recentChat(pokerRoom(t.id)).catch((e) => {
+        console.error('[chat] room history', e);
+        return [];
+      });
       return { table: t.view(), hole: t.holeOf(me.id), chat, serverTime: Date.now() };
     }),
   );
@@ -315,7 +347,7 @@ io.on('connection', (socket: Sock) => {
     t.part(me.id, socket.id);
   });
   socket.on('poker:sit', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const t = poker.get(p?.tableId);
       const res = await t.sit(publicUser(me), Number(p?.seat), Number(p?.buyIn));
       io.to(userRoom(me.id)).except(socket.id).emit(t.config.currency === 'czk' ? 'balanceCzk' : 'balance', res.balance);
@@ -323,16 +355,16 @@ io.on('connection', (socket: Sock) => {
     }),
   );
   socket.on('poker:topup', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const t = poker.get(p?.tableId);
       const res = await t.topUp(me.id, Number(p?.amount));
       io.to(userRoom(me.id)).except(socket.id).emit(t.config.currency === 'czk' ? 'balanceCzk' : 'balance', res.balance);
       return res;
     }),
   );
-  socket.on('poker:stand', (p, cb) => handle(cb, () => poker.get(p?.tableId).stand(me.id)));
+  socket.on('poker:stand', (p, cb) => handleMoney(me.id, cb, async () => poker.get(p?.tableId).stand(me.id)));
   socket.on('poker:sitout', (p, cb) => handle(cb, () => poker.get(p?.tableId).sitOut(me.id, p?.out === true)));
-  socket.on('poker:act', (p, cb) => handle(cb, () => poker.get(p?.tableId).act(me.id, p?.action, p?.to)));
+  socket.on('poker:act', (p, cb) => handle(cb, () => poker.get(p?.tableId).act(me.id, p?.action, p?.to, p?.deadline)));
   socket.on('poker:chat', (p, cb) =>
     handle(cb, async () => {
       const t = poker.get(p?.tableId);
@@ -344,7 +376,7 @@ io.on('connection', (socket: Sock) => {
   socket.on('poker:verify', (p, cb) => handle(cb, () => pokerVerify(p?.id)));
   socket.on('poker:create', (p, cb) =>
     handle(cb, async () => {
-      requireAdmin();
+      await wallet.requireAdmin(me.id);
       const { id, config } = await createTable(p, me.id);
       const t = poker.add(id, config);
       pushLobby();
@@ -353,7 +385,7 @@ io.on('connection', (socket: Sock) => {
   );
   socket.on('poker:close', (p, cb) =>
     handle(cb, async () => {
-      requireAdmin();
+      await wallet.requireAdmin(me.id);
       const t = poker.get(p?.tableId);
       await closeTable(t.id);
       await t.close();
@@ -373,53 +405,54 @@ io.on('connection', (socket: Sock) => {
   socket.on('time', (cb) => typeof cb === 'function' && cb(Date.now()));
 
   socket.on('bet', (p, cb) =>
-    handle(cb, async () => ({ balance: await roulette.placeBet(publicUser(me), p?.color, Number(p?.amount)) })),
+    handleMoney(me.id, cb, async () => {
+      const balance = await roulette.placeBet(publicUser(me), p?.color, Number(p?.amount));
+      pushBalance(balance);
+      return { balance };
+    }),
   );
 
   socket.on('deposit', (p, cb) =>
-    handle(cb, async () => {
+    handleMoney(me.id, cb, async () => {
       const res = await wallet.deposit(me.id, Number(p?.amount));
       io.to(userRoom(me.id)).emit('balance', res.balance);
       return res;
     }),
   );
   socket.on('deposit:limit', (cb) => handle(cb, () => wallet.depositLimit(me.id)));
-  socket.on('ledger', (p, cb) => handle(cb, () => wallet.ledger(me.id, Number(p?.before) || undefined)));
+  socket.on('ledger', (p, cb) => handle(cb, () => wallet.ledger(me.id, toId(p?.before) || undefined)));
   socket.on('stats', (cb) => handle(cb, () => wallet.stats(me.id)));
-  socket.on('fair:round', (p, cb) => handle(cb, () => wallet.fairRound(Number(p?.id))));
+  socket.on('fair:round', (p, cb) => handle(cb, () => wallet.fairRound(p?.id)));
   socket.on('fair:chains', (cb) => handle(cb, () => wallet.chains()));
 
-  const requireAdmin = () => {
-    if (me.role !== 'admin') throw new wallet.UserError('Jen pro admina.');
-  };
   socket.on('admin:users', (cb) =>
     handle(cb, async () => {
-      requireAdmin();
+      await wallet.requireAdmin(me.id);
       return wallet.adminUsers(isOnline);
     }),
   );
   socket.on('admin:allowlist', (cb) =>
     handle(cb, async () => {
-      requireAdmin();
+      await wallet.requireAdmin(me.id);
       return wallet.allowlist();
     }),
   );
   socket.on('admin:allowlist:add', (p, cb) =>
     handle(cb, async () => {
-      requireAdmin();
+      await wallet.requireAdmin(me.id);
       return wallet.allowlistAdd(p ?? {});
     }),
   );
   socket.on('admin:allowlist:remove', (p, cb) =>
     handle(cb, async () => {
-      requireAdmin();
+      await wallet.requireAdmin(me.id);
       return wallet.allowlistRemove(p?.discordId);
     }),
   );
   socket.on('admin:update', (p, cb) =>
-    handle(cb, async () => {
-      requireAdmin();
-      const user = await wallet.adminUpdate(me.id, p, isOnline);
+    handleMoney(p?.userId, cb, async () => {
+      await wallet.requireAdmin(me.id);
+      const user = await wallet.adminUpdate(me.id, p ?? {}, isOnline);
       if (p.grant) io.to(userRoom(user.id)).emit('balance', user.balance);
       if (p.grantCzk) io.to(userRoom(user.id)).emit('balanceCzk', user.balanceCzk);
       if (user.status !== 'active') io.in(userRoom(user.id)).disconnectSockets(true);
@@ -456,9 +489,12 @@ main().catch((e) => {
 });
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
-  process.on(sig, () => {
+  process.once(sig, async () => {
     console.log(`[game] ${sig}, shutting down`);
-    io.close();
-    void sql.end({ timeout: 5 }).finally(() => process.exit(0));
+    void io.close();
+    // Moves that were answered but are still waiting for their turn to be written; sql.end() would refuse them.
+    await Promise.race([Promise.all([mines.flush(), bj.flush()]), sleep(3000)]);
+    await sql.end({ timeout: 5 }).catch((e) => console.error('[game] closing the database', e));
+    process.exit(0);
   });
 }

@@ -3,7 +3,18 @@ import { pokerConfigError, type Card, type PokerConfig, type PokerCurrency, type
 import { sql } from './db';
 import { seedFor, takeNextSeed } from './chain';
 import { UserError } from './errors';
+import { toId } from './ids';
 import type { PokerSeatRow, PokerStore } from './poker';
+
+interface SeatRow {
+  table_id: number;
+  seat: number;
+  user_id: string;
+  username: string;
+  avatar_url: string | null;
+  stack: number;
+}
+const toSeat = (s: SeatRow): PokerSeatRow => ({ seat: s.seat, stack: s.stack, user: { id: s.user_id, name: s.username, avatar: s.avatar_url } });
 
 const ref = (tableId: number) => `poker:${tableId}`;
 const col = (c: PokerCurrency) => (c === 'czk' ? sql`balance_czk` : sql`balance`);
@@ -12,7 +23,7 @@ const short = (c: PokerCurrency) => (c === 'czk' ? 'Nemáš dost Kč.' : 'Nemá�
 export const pokerStore: PokerStore = {
   async createHand(tableId, h) {
     return sql.begin(async (tx) => {
-      const s = await takeNextSeed(tx, 'poker');
+      const s = await takeNextSeed(tx, 'poker', tableId);
       const players = h.players.map((p) => ({ seat: p.seat, userId: p.userId, user: p.user, startStack: p.stack }));
       const [row] = await tx<{ id: number }[]>`
         insert into public.poker_hands (table_id, chain_id, chain_index, server_seed_hash, drand_round, button, small_blind, big_blind, players)
@@ -30,6 +41,7 @@ export const pokerStore: PokerStore = {
   async finishHand(tableId, handId, serverSeed, board, pot, players) {
     await sql.begin(async (tx) => {
       const [h] = await tx<{ status: string }[]>`select status from public.poker_hands where id = ${handId} for update`;
+      if (h?.status === 'finished') return;
       if (h?.status !== 'playing') throw new Error(`poker hand ${handId} is ${h?.status ?? 'missing'}`);
       for (const p of players) {
         const delta = p.endStack - p.startStack;
@@ -45,12 +57,32 @@ export const pokerStore: PokerStore = {
   },
 
   async cancelHand(handId) {
-    const [h] = await sql<{ chain_id: number; chain_index: number }[]>`
-      select chain_id, chain_index from public.poker_hands where id = ${handId} and status = 'playing'`;
-    if (!h) return;
-    const seed = await seedFor(h.chain_id, h.chain_index);
-    await sql`update public.poker_hands set status = 'cancelled', server_seed = ${seed}, finished_at = now()
-              where id = ${handId} and status = 'playing'`;
+    return sql.begin(async (tx) => {
+      const [h] = await tx<{ status: string; chain_id: number; chain_index: number }[]>`
+        select status, chain_id, chain_index from public.poker_hands where id = ${handId} for update`;
+      if (!h || h.status === 'finished') return false;
+      if (h.status === 'playing') {
+        const seed = await seedFor(tx, h.chain_id, h.chain_index);
+        await tx`update public.poker_hands set status = 'cancelled', server_seed = ${seed}, finished_at = now() where id = ${handId}`;
+      }
+      return true;
+    });
+  },
+
+  async seats(tableId, writers) {
+    // A write whose connection was cut may still be committing. Every such write changes the wallet, so waiting for
+    // that row waits for a new seat too, which nobody can see yet. Two statements: together they could deadlock.
+    if (writers.length > 0) await sql`select 1 from public.profiles where id = any(${`{${writers.join(',')}}`}::uuid[]) order by id for update`;
+    const rows = await sql<SeatRow[]>`
+      select s.table_id, s.seat, s.user_id, p.username, p.avatar_url, s.stack
+      from public.poker_seats s join public.profiles p on p.id = s.user_id
+      where s.table_id = ${tableId} order by s.seat for update of s`;
+    return rows.map(toSeat);
+  },
+
+  async balance(userId, config) {
+    const [row] = await sql<{ balance: number }[]>`select ${col(config.currency)} as balance from public.profiles where id = ${userId}`;
+    return row?.balance ?? null;
   },
 
   async sit(tableId, seat, userId, amount, config) {
@@ -147,14 +179,14 @@ export async function loadTables(): Promise<{ id: number; config: PokerConfig; c
     select t.* from public.poker_tables t
     where t.closed_at is null or exists (select 1 from public.poker_seats s where s.table_id = t.id)
     order by t.id`;
-  const seats = await sql<{ table_id: number; seat: number; user_id: string; username: string; avatar_url: string | null; stack: number }[]>`
+  const seats = await sql<SeatRow[]>`
     select s.table_id, s.seat, s.user_id, p.username, p.avatar_url, s.stack
     from public.poker_seats s join public.profiles p on p.id = s.user_id`;
   return tables.map((t) => ({
     id: t.id,
     config: toConfig(t),
     closing: t.closed_at !== null,
-    seated: seats.filter((s) => s.table_id === t.id).map((s) => ({ seat: s.seat, stack: s.stack, user: { id: s.user_id, name: s.username, avatar: s.avatar_url } })),
+    seated: seats.filter((s) => s.table_id === t.id).map(toSeat),
   }));
 }
 
@@ -202,7 +234,7 @@ export async function verify(id: unknown): Promise<PokerVerify> {
     select h.id, h.table_id, t.name, t.currency, h.server_seed, h.server_seed_hash, h.drand_round, h.drand_randomness, h.chain_id, h.chain_index,
            h.button, h.small_blind, h.big_blind, h.board, h.players, h.pot, h.created_at, h.finished_at
     from public.poker_hands h join public.poker_tables t on t.id = h.table_id
-    where h.id = ${Number(id) || 0} and h.status = 'finished'`;
+    where h.id = ${toId(id)} and h.status = 'finished'`;
   if (!r) throw new UserError('Hra neexistuje nebo ještě neskončila.');
   const players = json(r.players).map((p) => ({
     seat: p.seat,

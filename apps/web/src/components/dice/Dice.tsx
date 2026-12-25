@@ -25,7 +25,7 @@ import {
   type DiceSide,
 } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
-import { useGame } from '@/lib/game/store';
+import { incomingBalance, useGame } from '@/lib/game/store';
 import { play } from '@/lib/sound';
 import { Amount, Coin } from '@/components/ui/Coin';
 import { DiceSlider, type DiceResult } from './DiceSlider';
@@ -162,15 +162,17 @@ export function Dice({ send = sendToServer }: { send?: Send }) {
       return null;
     }
     const b = res.bet;
+    const showBalance = incomingBalance(res.balance);
+    if (alive.current) {
+      await new Promise<void>((resolve) => {
+        landing.current?.();
+        landing.current = resolve;
+        setResult({ key: b.id, roll: b.roll, win: b.win });
+        setTimeout(resolve, 1500); // never hang the auto loop on a lost animation frame
+      });
+    }
+    showBalance(); // also when the player has left the page
     if (!alive.current) return b;
-    await new Promise<void>((resolve) => {
-      landing.current?.();
-      landing.current = resolve;
-      setResult({ key: b.id, roll: b.roll, win: b.win });
-      setTimeout(resolve, 1500); // never hang the auto loop on a lost animation frame
-    });
-    if (!alive.current) return b;
-    useGame.setState({ balance: res.balance });
     setRecent((r) => [b, ...r].slice(0, 8));
     setLastId(b.id);
     landSound(b);

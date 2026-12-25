@@ -11,7 +11,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     initSound();
     const s = getSocket();
-    if (!s.connected) s.connect();
+    if (!s.active) s.connect();
   }, []);
   return (
     <>

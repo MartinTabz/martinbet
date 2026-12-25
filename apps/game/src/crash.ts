@@ -10,6 +10,8 @@
  * Money: a bet is one statement (balance, bet row, ledger). A cash-out is decided in memory at the
  * moment the request arrives (server time is the referee) and then written in one statement.
  * Automatic targets are paid exactly at their multiplier when the curve gets there.
+ *
+ * A round that breaks is kept in `open` until its money is settled; no new round starts before that.
  */
 import {
   CRASH_MAX_X100,
@@ -31,10 +33,12 @@ import {
   type CrashVerify,
   type PublicUser,
 } from '@martinbet/shared';
-import { sql } from './db';
+import { sql, type Tx } from './db';
 import { seedFor, takeNextSeed } from './chain';
 import { fetchDrand } from './drand';
-import { UserError } from './wallet';
+import { UserError } from './errors';
+import { toId } from './ids';
+import { retry, sleep } from './retry';
 
 export interface CrashEvents {
   round(r: CrashRoundView): void;
@@ -50,6 +54,8 @@ export interface CrashEvents {
 
 interface Bet extends CrashBetView {
   auto: number | null;
+  /** The cash-out (decided in memory) is also in the database. */
+  saved: boolean;
 }
 
 interface Round {
@@ -66,13 +72,21 @@ interface Round {
   crashX100: number | null;
   crashAt: number | null;
   bets: Bet[];
+  /** The money is done: every bet is paid, lost or refunded in the database. */
+  settled: boolean;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+/** A status change that did not find the round in the expected state must stop the round, not go unnoticed. */
+async function changed(q: PromiseLike<readonly unknown[]>, what: string) {
+  if ((await q).length === 0) throw new Error(what);
+}
+
 const HISTORY = 50;
 
 export class Crash {
   private round: Round | null = null;
+  /** Rounds that broke and still owe somebody money. */
+  private open: Round[] = [];
   private history: CrashHistoryItem[] = [];
   private inflight = new Set<Promise<unknown>>();
   /** Users whose bet is being written right now (one bet per round). */
@@ -124,27 +138,28 @@ export class Crash {
 
   private async loop() {
     this.looping = true;
+    let failures = 0;
     try {
-      while (this.hasWatchers()) {
+      // Open rounds are settled even when everybody has left.
+      while (this.hasWatchers() || this.open.length > 0) {
         try {
-          await this.playRound();
+          if (this.open.length > 0) {
+            await this.settleOpen();
+            await sleep(2000);
+          } else {
+            await this.playRound();
+          }
+          failures = 0;
         } catch (e) {
           console.error('[crash] round failed', e);
-          // Whatever is left open (drand down, DB hiccup…) is settled from the database.
           this.clearAutoTimers();
           const r = this.round;
-          if (r) {
+          if (r && !r.settled && !this.open.includes(r)) {
             r.phase = 'crashed';
-            try {
-              await Promise.allSettled([...this.inflight]);
-              const balances = await settleAbandoned(r.id);
-              for (const [userId, balance] of balances) this.events.balance(userId, balance);
-              if (balances.size > 0) this.events.notice('Kolo Crash se nepovedlo dokončit, otevřené sázky byly vráceny.');
-            } catch (err) {
-              console.error('[crash] cannot settle round', r.id, err);
-            }
+            this.open.push(r);
+          } else {
+            await sleep(Math.min(30_000, 2000 * ++failures));
           }
-          await sleep(2000);
         }
       }
     } finally {
@@ -154,6 +169,19 @@ export class Crash {
       this.events.idle();
       // Someone may have joined in the meantime.
       this.wake();
+    }
+  }
+
+  /** Brings broken rounds to their end: cash-outs that were already accepted are paid, the rest is settled from the database. */
+  private async settleOpen() {
+    await Promise.allSettled([...this.inflight]);
+    for (let r = this.open[0]; r; r = this.open[0]) {
+      await this.saveDecided(r);
+      const { balances, refunded } = await settleAbandoned(r.id);
+      r.settled = true;
+      this.open.shift();
+      for (const [userId, balance] of balances) this.events.balance(userId, balance);
+      if (refunded) this.events.notice('Kolo Crash se nepovedlo dokončit, otevřené sázky byly vráceny.');
     }
   }
 
@@ -176,6 +204,7 @@ export class Crash {
       crashX100: null,
       crashAt: null,
       bets: [],
+      settled: false,
     };
     this.round = r;
     this.events.round(this.view());
@@ -185,12 +214,18 @@ export class Crash {
     r.phase = 'locked';
     this.events.locked({ id: r.id });
     await Promise.allSettled([...this.inflight]);
-    await sql`update public.crash_rounds set status = 'locked', drand_round = ${r.drandRound} where id = ${r.id}`;
+    await changed(
+      sql`update public.crash_rounds set status = 'locked', drand_round = ${r.drandRound} where id = ${r.id} and status = 'betting' returning id`,
+      `crash round ${r.id} cannot be locked`,
+    );
     const randomness = await fetchDrand(r.drandRound, 20_000);
     const { x100 } = await computeCrash(r.seed, randomness, r.id);
     const startAt = Date.now() + CRASH_TIMING.startLeadMs;
-    await sql`update public.crash_rounds set status = 'running', drand_randomness = ${randomness}, crash_x100 = ${x100},
-              started_at = ${new Date(startAt)} where id = ${r.id}`;
+    await changed(
+      sql`update public.crash_rounds set status = 'running', drand_randomness = ${randomness}, crash_x100 = ${x100},
+          started_at = ${new Date(startAt)} where id = ${r.id} and status = 'locked' returning id`,
+      `crash round ${r.id} cannot start`,
+    );
 
     // --- run ---
     r.crashX100 = x100;
@@ -212,7 +247,9 @@ export class Crash {
     // Targets equal to the crash point (or timers running late) still win.
     for (const bet of r.bets) if (bet.cashout === null && bet.auto !== null && bet.auto <= x100) this.autoCashout(r, bet, bet.auto);
     await Promise.allSettled([...this.inflight]);
-    const serverSeed = await this.finish(r.id);
+    await this.saveDecided(r);
+    const serverSeed = await retry(() => this.finish(r));
+    r.settled = true;
     for (const bet of r.bets) if (bet.cashout === null) bet.payout = 0;
     this.history.push({ id: r.id, crash: x100 });
     if (this.history.length > HISTORY) this.history.shift();
@@ -225,19 +262,34 @@ export class Crash {
     this.autoTimers = [];
   }
 
-  /** Marks the remaining bets as lost and reveals the seed. */
-  private async finish(roundId: number): Promise<string> {
-    return sql.begin(async (tx) => {
-      const [rd] = await tx<{ chain_id: number; chain_index: number }[]>`
-        select chain_id, chain_index from public.crash_rounds where id = ${roundId} and status = 'running' for update`;
-      if (!rd) throw new Error(`crash round ${roundId} not running`);
-      await tx`update public.crash_bets set payout = 0 where round_id = ${roundId} and payout is null`;
-      const seed = await seedFor(rd.chain_id, rd.chain_index);
-      await tx`update public.crash_rounds set status = 'finished', server_seed = ${seed}, finished_at = now(),
-               total_payout = (select coalesce(sum(payout), 0) from public.crash_bets where round_id = ${roundId})
-               where id = ${roundId}`;
-      return seed;
+  /**
+   * Marks the remaining bets as lost and reveals the seed. Safe to repeat. A bet we know nothing about
+   * (it was written, but the answer got lost and the player saw an error) is refunded: nobody could cash it out.
+   */
+  private async finish(r: Round): Promise<string> {
+    const { seed, balances } = await sql.begin(async (tx) => {
+      const [rd] = await tx<{ status: string; chain_id: number; chain_index: number; server_seed: string | null }[]>`
+        select status, chain_id, chain_index, server_seed from public.crash_rounds where id = ${r.id} for update`;
+      if (rd?.status === 'finished') {
+        // An earlier attempt went through and only its answer got lost: the refunded players still have to hear about it.
+        const rows = await tx<{ id: string; balance: number }[]>`
+          select id, balance from public.profiles
+          where id in (select user_id from public.crash_bets where round_id = ${r.id} and cashout_x100 is null and payout > 0)`;
+        return { seed: rd.server_seed!, balances: new Map(rows.map((u) => [u.id, u.balance])) };
+      }
+      if (rd?.status !== 'running') throw new Error(`crash round ${r.id} not running`);
+      const unknown = await tx<Settled[]>`
+        update public.crash_bets set payout = amount
+        where round_id = ${r.id} and payout is null and not (id = any(${`{${r.bets.map((b) => b.id).join(',')}}`}::bigint[]))
+        returning user_id, payout as delta, 'refund' as reason`;
+      const balances = await credit(tx, r.id, unknown);
+      await tx`update public.crash_bets set payout = 0 where round_id = ${r.id} and payout is null`;
+      const seed = await seedFor(tx, rd.chain_id, rd.chain_index);
+      await close(tx, r.id, 'finished', seed);
+      return { seed, balances };
     });
+    for (const [userId, balance] of balances) this.events.balance(userId, balance);
+    return seed;
   }
 
   // --- bets --------------------------------------------------------------------
@@ -257,7 +309,7 @@ export class Crash {
     this.inflight.add(p);
     try {
       const { betId, balance } = await p;
-      const bet: Bet = { id: betId, roundId: r.id, user, amount, cashout: null, payout: null, auto };
+      const bet: Bet = { id: betId, roundId: r.id, user, amount, cashout: null, payout: null, auto, saved: false };
       r.bets.push(bet);
       this.events.bet(publicBet(bet));
       return { balance, bet: publicBet(bet) };
@@ -284,41 +336,62 @@ export class Crash {
 
   private autoCashout(r: Round, bet: Bet, x: number) {
     if (bet.cashout !== null) return;
-    this.settleCashout(r, bet, x).catch((e) => console.error('[crash] auto cash-out failed', bet.id, e));
+    this.settleCashout(r, bet, x).catch(() => {}); // logged; written before the round ends
   }
 
-  /** Decides the cash-out right away (in memory), then writes it. */
+  /** Decides the cash-out right away (in memory), then writes it. The decision stands even when the write has to wait. */
   private async settleCashout(r: Round, bet: Bet, x: number) {
-    const payout = crashPayout(bet.amount, x);
     bet.cashout = x;
-    bet.payout = payout;
-    const p = sql<{ balance: number }[]>`
-      with b as (
-        update public.crash_bets set cashout_x100 = ${x}, payout = ${payout}
-        where id = ${bet.id} and payout is null returning user_id
-      ), u as (
-        update public.profiles p set balance = p.balance + ${payout} from b where p.id = b.user_id returning p.balance
-      ), l as (
-        insert into public.ledger (user_id, delta, balance_after, reason, ref)
-        select ${bet.user.id}, ${payout}, u.balance, 'payout', ${'crash:' + r.id} from u
-      )
-      select balance from u`;
+    bet.payout = crashPayout(bet.amount, x);
+    const p = retry(() => this.saveCashout(r, bet));
     this.inflight.add(p);
     try {
-      const [row] = await p;
-      if (!row) throw new Error(`crash bet ${bet.id} already settled`);
-      this.events.cashout({ roundId: r.id, betId: bet.id, userId: bet.user.id, cashout: x, payout });
-      this.events.balance(bet.user.id, row.balance);
-      return { balance: row.balance, cashout: x, payout };
+      const balance = await p;
+      return { balance, cashout: bet.cashout, payout: bet.payout };
     } catch (e) {
-      if (r.phase === 'running') {
-        bet.cashout = null;
-        bet.payout = null;
-      }
-      throw e;
+      console.error('[crash] cash-out not written yet', bet.id, e);
+      throw new UserError('Výběr platí, jen se ho zatím nepodařilo zapsat. Výhra se připíše, jakmile to půjde.');
     } finally {
       this.inflight.delete(p);
     }
+  }
+
+  /** Writes a decided cash-out and announces it. Safe to repeat: a bet that is already settled only reports what is stored. */
+  private async saveCashout(r: Round, bet: Bet): Promise<number> {
+    const [paid] = await sql<{ balance: number }[]>`
+      with b as (
+        update public.crash_bets set cashout_x100 = ${bet.cashout}, payout = ${bet.payout}
+        where id = ${bet.id} and payout is null returning user_id
+      ), u as (
+        update public.profiles p set balance = p.balance + ${bet.payout} from b where p.id = b.user_id returning p.balance
+      ), l as (
+        insert into public.ledger (user_id, delta, balance_after, reason, ref)
+        select ${bet.user.id}, ${bet.payout}, u.balance, 'payout', ${'crash:' + r.id} from u
+      )
+      select balance from u`;
+    let balance = paid?.balance;
+    if (balance === undefined) {
+      const [old] = await sql<{ cashout: number | null; payout: number | null; balance: number }[]>`
+        select b.cashout_x100 as cashout, b.payout, p.balance
+        from public.crash_bets b join public.profiles p on p.id = b.user_id where b.id = ${bet.id}`;
+      if (!old) {
+        // The account was deleted during the round: nobody to pay, and the others' round must end.
+        bet.saved = true;
+        return 0;
+      }
+      if (old.payout === null) throw new Error(`crash bet ${bet.id} cannot be cashed out`);
+      if (old.cashout !== bet.cashout || old.payout !== bet.payout) console.error(`[crash] bet ${bet.id} was settled differently`, old);
+      balance = old.balance;
+    }
+    bet.saved = true;
+    this.events.cashout({ roundId: r.id, betId: bet.id, userId: bet.user.id, cashout: bet.cashout!, payout: bet.payout! });
+    this.events.balance(bet.user.id, balance);
+    return balance;
+  }
+
+  /** Writes every accepted cash-out that is not in the database yet. The round must not end before that. */
+  private async saveDecided(r: Round) {
+    for (const bet of r.bets) if (bet.cashout !== null && !bet.saved) await retry(() => this.saveCashout(r, bet));
   }
 
   // --- recovery ----------------------------------------------------------------
@@ -329,14 +402,14 @@ export class Crash {
       select id from public.crash_rounds where status in ('betting', 'locked', 'running') order by id`;
     for (const r of open) {
       console.log(`[crash] recovering round ${r.id}`);
-      await settleAbandoned(r.id).catch((e) => console.error('[crash] recover', r.id, e));
+      await retry(() => settleAbandoned(r.id)).catch((e) => console.error('[crash] recover', r.id, e));
     }
   }
 
   async verify(id: unknown): Promise<CrashVerify> {
     const [r] = await sql<{ id: number; crash_x100: number; server_seed: string; server_seed_hash: string; drand_round: number; drand_randomness: string; chain_id: number; chain_index: number; finished_at: Date }[]>`
       select id, crash_x100, server_seed, server_seed_hash, drand_round, drand_randomness, chain_id, chain_index, finished_at
-      from public.crash_rounds where id = ${Number(id) || 0} and status = 'finished'`;
+      from public.crash_rounds where id = ${toId(id)} and status = 'finished'`;
     if (!r) throw new UserError('Kolo neexistuje nebo ještě neskončilo.');
     const bets = await sql<{ user: string; amount: number; cashout: number | null; payout: number }[]>`
       select p.username as user, b.amount, b.cashout_x100 as cashout, coalesce(b.payout, 0) as payout
@@ -387,38 +460,58 @@ async function insertBet(roundId: number, userId: string, amount: number, auto: 
   }
 }
 
+interface Settled {
+  user_id: string;
+  delta: number;
+  reason: 'payout' | 'refund';
+}
+
+/** Pays settled bets out to their players and returns the new balances. */
+async function credit(tx: Tx, roundId: number, settled: readonly Settled[]): Promise<Map<string, number>> {
+  const balances = new Map<string, number>();
+  for (const s of settled) {
+    const [u] = await tx<{ balance: number }[]>`
+      update public.profiles set balance = balance + ${s.delta} where id = ${s.user_id} returning balance`;
+    if (!u) continue;
+    await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref)
+             values (${s.user_id}, ${s.delta}, ${u.balance}, ${s.reason}, ${'crash:' + roundId})`;
+    balances.set(s.user_id, u.balance);
+  }
+  return balances;
+}
+
+const close = (tx: Tx, roundId: number, status: 'finished' | 'cancelled', seed: string) => tx`
+  update public.crash_rounds set status = ${status}, server_seed = ${seed}, finished_at = now(),
+  total_payout = (select coalesce(sum(payout), 0) from public.crash_bets where round_id = ${roundId})
+  where id = ${roundId}`;
+
 /**
  * Settles a round that did not finish normally. Before the takeoff every bet is refunded. In flight,
  * automatic targets at or below the (already fixed) crash point are paid, everything else still open
- * is refunded. Returns the new balances. Idempotent.
+ * is refunded. Returns the current balances of the players it paid. Safe to repeat: for a round that is
+ * already closed it only reports what happened.
  */
-async function settleAbandoned(roundId: number): Promise<Map<string, number>> {
+async function settleAbandoned(roundId: number): Promise<{ balances: Map<string, number>; refunded: boolean }> {
   return sql.begin(async (tx) => {
     const [rd] = await tx<{ status: string; chain_id: number; chain_index: number; crash_x100: number | null }[]>`
       select status, chain_id, chain_index, crash_x100 from public.crash_rounds where id = ${roundId} for update`;
-    if (!rd || rd.status === 'finished' || rd.status === 'cancelled') return new Map();
+    if (!rd || rd.status === 'finished' || rd.status === 'cancelled') {
+      const rows = await tx<{ user_id: string; balance: number; refund: boolean }[]>`
+        select b.user_id, p.balance, b.cashout_x100 is null as refund
+        from public.crash_bets b join public.profiles p on p.id = b.user_id where b.round_id = ${roundId} and b.payout > 0`;
+      return { balances: new Map(rows.map((r) => [r.user_id, r.balance])), refunded: rows.some((r) => r.refund) };
+    }
     const crash = rd.status === 'running' ? rd.crash_x100 : null;
 
-    const settled = await tx<{ user_id: string; delta: number; reason: 'payout' | 'refund' }[]>`
+    const settled = await tx<Settled[]>`
       update public.crash_bets set
         cashout_x100 = case when ${crash}::int is not null and auto_x100 <= ${crash}::int then auto_x100 end,
         payout = case when ${crash}::int is not null and auto_x100 <= ${crash}::int then floor(amount * auto_x100 / 100.0)::bigint else amount end
       where round_id = ${roundId} and payout is null
       returning user_id, payout as delta, case when cashout_x100 is not null then 'payout' else 'refund' end as reason`;
-
-    const balances = new Map<string, number>();
-    for (const s of settled) {
-      const [u] = await tx<{ balance: number }[]>`
-        update public.profiles set balance = balance + ${s.delta} where id = ${s.user_id} returning balance`;
-      if (!u) continue;
-      await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref)
-               values (${s.user_id}, ${s.delta}, ${u.balance}, ${s.reason}, ${'crash:' + roundId})`;
-      balances.set(s.user_id, u.balance);
-    }
-    const seed = await seedFor(rd.chain_id, rd.chain_index);
-    await tx`update public.crash_rounds set status = ${crash !== null ? 'finished' : 'cancelled'}, server_seed = ${seed}, finished_at = now(),
-             total_payout = (select coalesce(sum(payout), 0) from public.crash_bets where round_id = ${roundId})
-             where id = ${roundId}`;
-    return balances;
+    const balances = await credit(tx, roundId, settled);
+    const seed = await seedFor(tx, rd.chain_id, rd.chain_index);
+    await close(tx, roundId, crash !== null ? 'finished' : 'cancelled', seed);
+    return { balances, refunded: settled.some((s) => s.reason === 'refund') };
   });
 }

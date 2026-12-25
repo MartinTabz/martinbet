@@ -3,11 +3,9 @@
 import { MAX_BET, MIN_BET, type Color } from '@martinbet/shared';
 import { play } from '@/lib/sound';
 import { request } from './socket';
-import { useGame } from './store';
+import { holdMoney, setBalance, useGame } from './store';
 
 let tempId = 0;
-/** Sum of bets sent but not yet acknowledged, so server balances don't "jump back up". */
-let inFlight = 0;
 
 /**
  * Optimistic bet: shows the bet and deducts the balance immediately, then reconciles
@@ -32,22 +30,20 @@ export async function placeBet(color: Color, amount: number): Promise<boolean> {
 
   const id = --tempId;
   const me = { id: s.me.id, name: s.me.name, avatar: s.me.avatar };
-  inFlight += amount;
+  const release = holdMoney(amount);
   useGame.setState((st) => ({
-    balance: st.balance - amount,
     round: st.round && st.round.id === round.id ? { ...st.round, bets: [...st.round.bets, { id, roundId: round.id, user: me, color, amount }] } : st.round,
   }));
   play('bet', { rate: 0.95 + Math.random() * 0.1 });
 
   try {
     const res = await request<{ balance: number }>('bet', { color, amount });
-    inFlight -= amount;
-    useGame.setState({ balance: res.balance - inFlight });
+    release();
+    setBalance(res.balance);
     return true;
   } catch (e) {
-    inFlight -= amount;
+    release();
     useGame.setState((st) => ({
-      balance: st.balance + amount,
       round: st.round ? { ...st.round, bets: st.round.bets.filter((b) => b.id !== id) } : st.round,
     }));
     useGame.getState().pushToast({ kind: 'error', text: (e as Error).message });

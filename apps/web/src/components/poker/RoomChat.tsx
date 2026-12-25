@@ -9,8 +9,8 @@ import { useGame } from '@/lib/game/store';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
 
-/** Chat of one poker room (players and spectators). */
-export function RoomChat({ onClose }: { onClose?: () => void }) {
+/** Chat of one poker room (players and spectators). `closed` = the room is gone, nobody can write there any more. */
+export function RoomChat({ onClose, closed }: { onClose?: () => void; closed?: boolean }) {
   const messages = usePoker((s) => s.chat);
   const name = usePoker((s) => s.table?.config.name);
   const meId = useGame((s) => s.me?.id);
@@ -73,20 +73,22 @@ export function RoomChat({ onClose }: { onClose?: () => void }) {
           );
         })}
       </div>
-      <form onSubmit={send} className="flex shrink-0 items-center gap-1.5 border-t border-line p-2">
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          maxLength={CHAT_MAX_LENGTH}
-          placeholder="Napiš zprávu…"
-          aria-label="Zpráva do chatu místnosti"
-          disabled={status !== 'online'}
-          className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-card px-3 text-sm outline-none placeholder:text-dim focus:border-gold/60"
-        />
-        <button disabled={!text.trim() || sending || status !== 'online'} className="btn-gold grid size-9 shrink-0 place-items-center rounded-lg" aria-label="Odeslat">
-          <SendHorizontal className="size-4" />
-        </button>
-      </form>
+      {!closed && (
+        <form onSubmit={send} className="flex shrink-0 items-center gap-1.5 border-t border-line p-2">
+          <input
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={CHAT_MAX_LENGTH}
+            placeholder="Napiš zprávu…"
+            aria-label="Zpráva do chatu místnosti"
+            disabled={status !== 'online'}
+            className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-card px-3 text-sm outline-none placeholder:text-dim focus:border-gold/60"
+          />
+          <button disabled={!text.trim() || sending || status !== 'online'} className="btn-gold grid size-9 shrink-0 place-items-center rounded-lg" aria-label="Odeslat">
+            <SendHorizontal className="size-4" />
+          </button>
+        </form>
+      )}
     </section>
   );
 }

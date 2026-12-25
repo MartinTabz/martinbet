@@ -10,7 +10,8 @@
  * Every mutation goes through `run` (a queue), so player commands that wait for the database never
  * interleave with the round loop. Money: a bet or an extra stake (double, split, insurance) is one
  * statement; the round is paid out in one transaction. A round that cannot be finished (drand down,
- * database error, restart) is refunded in full.
+ * database error, restart) is refunded in full; while the database is away, the refund keeps trying.
+ * A stake that was debited although the answer got lost never reaches the table: settling returns it.
  *
  * The engine itself never touches the database (see `BjtStore`), so it can be simulated in tests.
  */
@@ -41,10 +42,14 @@ import {
   type PublicUser,
 } from '@martinbet/shared';
 import { UserError } from './errors';
+import { retry, sleep } from './retry';
 
 export interface BjtSettleBet {
   betId: number;
   userId: string;
+  /** Everything the table knows was staked: the bets of all hands and insurance. */
+  stake: number;
+  insurance: number;
   payout: number;
   hands: BjtHand[];
 }
@@ -59,10 +64,13 @@ export interface BjtStore {
   extra(roundId: number, betId: number, userId: string, amount: number, insurance: boolean): Promise<number>;
   lock(roundId: number, drandRound: number): Promise<void>;
   start(roundId: number, drandRandomness: string): Promise<void>;
-  /** Pays the round out in one transaction; returns new balances of the paid players. */
+  /**
+   * Pays the round out in one transaction and returns stakes the table does not know about; returns new
+   * balances. Safe to repeat: a round that is already paid out only returns the balances.
+   */
   settle(roundId: number, serverSeed: string, drawn: number, dealer: Card[], bets: BjtSettleBet[]): Promise<Map<string, number>>;
-  /** Refunds everything still open in the round (idempotent); returns new balances. */
-  abandon(roundId: number): Promise<Map<string, number>>;
+  /** Refunds everything still open in the round (idempotent). `refunded` is false when it was paid out before. */
+  abandon(roundId: number): Promise<{ refunded: boolean; balances: Map<string, number> }>;
   openRounds(): Promise<number[]>;
 }
 
@@ -75,7 +83,6 @@ export interface BjtEvents {
 interface Seat {
   index: number;
   user: PublicUser | null;
-  away: boolean;
   /** Played rounds in a row without a bet. */
   idle: number;
   leaving: boolean;
@@ -119,12 +126,14 @@ interface Round {
 
 /** Far more cards than a round can use (6 hands of at most 21 cards + the dealer). */
 const DECK = 200;
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
 const ACTIONS: BjtAction[] = ['hit', 'stand', 'double', 'split'];
 const DRAND_MARGIN_MS = 1000;
+/** Pause before a failed refund is tried again; doubles up to the maximum. */
+const REFUND_RETRY_MS = 2_000;
+const REFUND_RETRY_MAX_MS = 60_000;
 
 export class BjTable {
-  private seats: Seat[] = Array.from({ length: BJT_SEATS }, (_, index) => ({ index, user: null, away: false, idle: 0, leaving: false, since: 0, last: null }));
+  private seats: Seat[] = Array.from({ length: BJT_SEATS }, (_, index) => ({ index, user: null, idle: 0, leaving: false, since: 0, last: null }));
   private round: Round | null = null;
   private lastRoundId: number | null = null;
   private queue: Promise<unknown> = Promise.resolve();
@@ -145,7 +154,7 @@ export class BjTable {
   async recover() {
     for (const id of await this.store.openRounds()) {
       console.log(`[bjt] refunding interrupted round ${id}`);
-      await this.store.abandon(id).catch((e) => console.error('[bjt] recover', id, e));
+      await this.refund(id, false);
     }
   }
 
@@ -173,7 +182,7 @@ export class BjTable {
           insurancePayout: p?.insurancePayout ?? 0,
           payout: p?.payout ?? null,
           leaving: s.leaving,
-          away: s.away,
+          away: !!s.user && !this.presence.has(s.user.id),
           last: s.last,
         };
       }),
@@ -213,7 +222,7 @@ export class BjTable {
   }
 
   private free(s: Seat) {
-    Object.assign(s, { user: null, away: false, idle: 0, leaving: false, since: 0, last: null });
+    Object.assign(s, { user: null, idle: 0, leaving: false, since: 0, last: null });
   }
 
   /** Frees the seat now, or after the round when it has a bet in it. */
@@ -227,15 +236,16 @@ export class BjTable {
 
   /** A socket opened the table. */
   join(userId: string, socketId: string) {
-    let set = this.presence.get(userId);
-    if (!set) this.presence.set(userId, (set = new Set()));
-    set.add(socketId);
+    const set = this.presence.get(userId);
     clearTimeout(this.awayTimers.get(userId));
     this.awayTimers.delete(userId);
+    if (set) {
+      set.add(socketId);
+      return;
+    }
+    this.presence.set(userId, new Set([socketId]));
     void this.run(() => {
-      const mine = this.seats.filter((s) => s.user?.id === userId && s.away);
-      for (const s of mine) s.away = false;
-      if (mine.length) this.emit();
+      if (this.seats.some((s) => s.user?.id === userId)) this.emit();
     });
   }
 
@@ -245,22 +255,26 @@ export class BjTable {
     if (!set?.delete(socketId) || set.size > 0) return;
     this.presence.delete(userId);
     void this.run(() => {
-      const mine = this.seats.filter((s) => s.user?.id === userId);
-      if (!mine.length) return;
-      for (const s of mine) s.away = true;
+      if (!this.seats.some((s) => s.user?.id === userId)) return;
       this.emit();
-      this.awayTimers.set(
-        userId,
-        setTimeout(() => {
-          this.awayTimers.delete(userId);
-          void this.run(() => {
-            if (this.presence.has(userId)) return;
-            for (const s of this.seats) if (s.user?.id === userId) this.leave(s);
-            this.emit();
-          });
-        }, BJT_TIMING.awayMs),
-      );
+      this.armAway(userId);
     });
+  }
+
+  /** Frees the seats of a player who does not have the table open, unless they come back in time. */
+  private armAway(userId: string) {
+    clearTimeout(this.awayTimers.get(userId));
+    this.awayTimers.set(
+      userId,
+      setTimeout(() => {
+        this.awayTimers.delete(userId);
+        void this.run(() => {
+          if (this.presence.has(userId)) return;
+          for (const s of this.seats) if (s.user?.id === userId) this.leave(s);
+          this.emit();
+        });
+      }, BJT_TIMING.awayMs),
+    );
   }
 
   // --- seats -----------------------------------------------------------------------
@@ -275,8 +289,10 @@ export class BjTable {
         if (this.seats.filter((x) => x.user?.id === user.id).length >= BJT_MAX_SEATS) {
           throw new UserError('Hrát můžeš nejvýš na dvou místech.');
         }
-        Object.assign(s, { user, away: !this.presence.has(user.id), idle: 0, leaving: false, since: Date.now(), last: null });
+        Object.assign(s, { user, idle: 0, leaving: false, since: Date.now(), last: null });
       }
+      // Sat down without having the table open (after a reconnect the sit can arrive before the join).
+      if (!this.presence.has(user.id)) this.armAway(user.id);
       this.emit();
       return null;
     });
@@ -330,7 +346,7 @@ export class BjTable {
       try {
         res = await this.store.bet(r.id, user.id, s.index, amount);
       } catch (e) {
-        if (fresh) await this.store.abandon(r.id).catch((err) => console.error('[bjt] cannot cancel empty round', r!.id, err));
+        if (fresh) await this.refund(r.id, false);
         throw e;
       }
       r.plays.set(s.index, { betId: res.betId, user, bet: amount, hands: [], insurance: 'none', insuranceBet: 0, insurancePayout: 0, payout: null });
@@ -348,7 +364,8 @@ export class BjTable {
     });
   }
 
-  action(userId: string, seat: unknown, raw: unknown): Promise<{ balance?: number }> {
+  /** `deadline` is the one the player saw; it tells apart a late click from a decision about the current hand. */
+  action(userId: string, seat: unknown, raw: unknown, deadline?: unknown): Promise<{ balance?: number }> {
     return this.run(async () => {
       const r = this.round;
       const a = raw as BjtAction;
@@ -357,6 +374,8 @@ export class BjTable {
       if (!r || r.phase !== 'playing' || !r.turn || r.turn.seat !== Number(seat) || p?.user.id !== userId) throw new UserError('Teď nejsi na tahu.');
       // No decisions while a card is still on its way (second card of a split hand).
       if (r.deadline === null) throw new UserError('Chvilku…');
+      // (Tabs opened before the update do not send it.)
+      if (deadline !== undefined && deadline !== r.deadline) throw new UserError('Teď nejsi na tahu.');
       const hand = p.hands[r.turn.hand]!;
       if (!bjtActions(hand, p.hands.length)[a]) throw new UserError('Tohle teď nejde.');
       let balance: number | undefined;
@@ -389,6 +408,8 @@ export class BjTable {
       this.seats[Number(seat)]!.last = { move: a, at: Date.now() };
       r.moves++;
       this.emit();
+      // This decision is used up; the loop sets a new deadline for the next one.
+      r.deadline = null;
       this.signal();
       return { balance };
     });
@@ -529,9 +550,10 @@ export class BjTable {
           for (const h of p.hands) Object.assign(h, bjtSettleHand(h, r.dealer), { done: true });
           p.insurancePayout = p.insurance === 'taken' && dealerBj ? p.insuranceBet * 3 : 0;
           p.payout = p.hands.reduce((s, h) => s + (h.payout ?? 0), 0) + p.insurancePayout;
-          return { betId: p.betId, userId: p.user.id, payout: p.payout, hands: p.hands };
+          const stake = p.hands.reduce((s, h) => s + h.bet, 0) + p.insuranceBet;
+          return { betId: p.betId, userId: p.user.id, stake, insurance: p.insuranceBet, payout: p.payout, hands: p.hands };
         });
-        const balances = await this.store.settle(r.id, r.seed, r.cursor, r.dealer, bets);
+        const balances = await retry(() => this.store.settle(r.id, r.seed, r.cursor, r.dealer, bets));
         r.phase = 'settled';
         r.serverSeed = r.seed;
         this.lastRoundId = r.id;
@@ -541,17 +563,26 @@ export class BjTable {
       await sleep(BJT_TIMING.resultMs);
     } catch (e) {
       console.error('[bjt] round failed', r.id, e);
-      await this.run(async () => {
-        try {
-          const balances = await this.store.abandon(r.id);
-          for (const [userId, balance] of balances) this.events.balance(userId, balance);
-          if (balances.size) this.events.notice('Kolo u blackjackového stolu se nepovedlo dokončit, sázky byly vráceny.');
-        } catch (err) {
-          console.error('[bjt] cannot refund round', r.id, err);
-        }
-      });
+      // In the queue, so nobody can still double in a round that is being refunded.
+      await this.run(() => this.refund(r.id, true));
     } finally {
       await this.run(() => this.endRound(r));
+    }
+  }
+
+  /**
+   * Gives the bets of an unfinished round back. When the database does not answer, it keeps trying in the
+   * background (outside the queue, so the table can go on). `played` = the players know about the round.
+   */
+  private async refund(roundId: number, played: boolean, pauseMs = REFUND_RETRY_MS) {
+    try {
+      const { refunded, balances } = await this.store.abandon(roundId);
+      for (const [userId, balance] of balances) this.events.balance(userId, balance);
+      if (played && refunded) this.events.notice('Kolo u blackjackového stolu se nepovedlo dokončit, sázky byly vráceny.');
+    } catch (e) {
+      console.error('[bjt] cannot refund round', roundId, e);
+      if (played && pauseMs === REFUND_RETRY_MS) this.events.notice('Kolo u blackjackového stolu se nepovedlo dokončit. Peníze vrátíme, jakmile to půjde.');
+      setTimeout(() => void this.refund(roundId, played, Math.min(pauseMs * 2, REFUND_RETRY_MAX_MS)), pauseMs).unref();
     }
   }
 
@@ -577,8 +608,9 @@ export class BjTable {
         return;
       }
       const moves = r.moves;
-      const deadline = Date.now() + BJT_TIMING.decisionMs;
+      let deadline = 0;
       await this.step(() => {
+        deadline = Date.now() + BJT_TIMING.decisionMs;
         r.turn = { seat, hand: h };
         r.deadline = deadline;
         r.timerMs = BJT_TIMING.decisionMs;

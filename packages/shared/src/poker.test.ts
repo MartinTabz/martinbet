@@ -157,6 +157,26 @@ describe('betting', () => {
     expect(pkOptions(h)?.canRaise).toBe(true);
   });
 
+  it('heads-up: no turn for the small blind when the big blind is all-in for no more', () => {
+    for (const stack of [3, 5]) {
+      const h = pkStart([{ seat: 0, stack: 1000 }, { seat: 1, stack }], 2, 0, 5, 10);
+      expect(h.toAct).toBeNull();
+      const { returned } = pkEndRound(h);
+      expect(returned?.amount ?? 0).toBe(5 - stack);
+    }
+    // One chip above the small blind: there is something to call.
+    const h = pkStart([{ seat: 0, stack: 1000 }, { seat: 1, stack: 6 }], 2, 0, 5, 10);
+    expect(h.toAct).toBe(0);
+  });
+
+  it('a short big blind does not take the turn from a third player', () => {
+    const h = pkStart([{ seat: 0, stack: 1000 }, { seat: 1, stack: 1000 }, { seat: 2, stack: 3 }], 3, 0, 5, 10);
+    expect(h.toAct).toBe(0);
+    act(h, 0, 'fold');
+    // Left alone against 3 chips, with 5 already in.
+    expect(h.toAct).toBeNull();
+  });
+
   it('returns an uncalled bet and gives the pot to the last player', () => {
     const h = pkStart([{ seat: 0, stack: 1000 }, { seat: 1, stack: 1000 }, { seat: 2, stack: 1000 }], 3, 0, 5, 10);
     act(h, 0, 'raise', 300);

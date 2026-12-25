@@ -138,6 +138,8 @@ export interface FairRound extends FinishedRound {
 export interface ChainInfo {
   id: number;
   game: 'roulette' | 'crash' | 'blackjack' | 'poker';
+  /** Poker: the room the chain belongs to (null for other games and for old poker hands). */
+  room: string | null;
   length: number;
   used: number;
   terminalHash: string;
@@ -230,7 +232,8 @@ export interface ClientToServer {
   'bjt:sit': (p: { seat: number }, cb: AckFn<null>) => void;
   'bjt:unseat': (p: { seat: number }, cb: AckFn<null>) => void;
   'bjt:bet': (p: { seat: number; amount: number }, cb: AckFn<{ balance: number }>) => void;
-  'bjt:action': (p: { seat: number; action: BjtAction }, cb: AckFn<{ balance?: number }>) => void;
+  /** `deadline`: the one the player saw, so a late click never counts as the next decision. */
+  'bjt:action': (p: { seat: number; action: BjtAction; deadline?: number | null }, cb: AckFn<{ balance?: number }>) => void;
   'bjt:insurance': (p: { seat: number; take: boolean }, cb: AckFn<{ balance?: number }>) => void;
   'bjt:verify': (p: { id: number }, cb: AckFn<BjtVerify>) => void;
   'poker:lobby': (cb: AckFn<PokerRoom[]>) => void;
@@ -241,7 +244,8 @@ export interface ClientToServer {
   'poker:stand': (p: { tableId: number }, cb: AckFn<null>) => void;
   'poker:topup': (p: { tableId: number; amount: number }, cb: AckFn<{ balance: number }>) => void;
   'poker:sitout': (p: { tableId: number; out: boolean }, cb: AckFn<null>) => void;
-  'poker:act': (p: { tableId: number; action: PokerActionType; to?: number }, cb: AckFn<null>) => void;
+  /** `deadline`: the one the player saw, so a late click never counts as the next decision. */
+  'poker:act': (p: { tableId: number; action: PokerActionType; to?: number; deadline?: number | null }, cb: AckFn<null>) => void;
   'poker:chat': (p: { tableId: number; body: string }, cb: AckFn<ChatMessage>) => void;
   'poker:verify': (p: { id: number }, cb: AckFn<PokerVerify>) => void;
   'poker:create': (p: PokerConfig, cb: AckFn<PokerRoom>) => void;

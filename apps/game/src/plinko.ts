@@ -19,7 +19,9 @@ import {
   type PlinkoVerify,
 } from '@martinbet/shared';
 import { sql } from './db';
-import { UserError } from './wallet';
+import { UserError } from './errors';
+import { toId } from './ids';
+import { findWritten } from './retry';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const nextSeeds = new Map<string, { seed: string; hash: string }>();
@@ -65,6 +67,8 @@ export function drop(userId: string, p: { bet?: unknown; risk?: unknown; rows?: 
 
 async function settle(userId: string, bet: number, risk: PlinkoRisk, rows: number, clientSeed: string): Promise<PlinkoResponse> {
   const { seed, hash } = nextSeed(userId);
+  // Never used twice: when the answer gets lost the drop may be saved, and with it the seed is public.
+  nextSeeds.delete(userId);
   const path = await plinkoPath(seed, clientSeed, rows);
   const slot = path.reduce((a, b) => a + b, 0);
   const m100 = plinkoMultiplier100(risk, rows, slot);
@@ -84,10 +88,19 @@ async function settle(userId: string, bet: number, risk: PlinkoRisk, rows: numbe
       insert into public.ledger (user_id, delta, balance_after, reason, ref)
       select ${userId}, ${net}, u.balance, ${net > 0 ? 'payout' : 'bet'}, 'plinko:' || d.id from u, d
     )
-    select d.id, u.balance from u, d`;
-  if (!row) throw new UserError('Nemáš dost Martinů.'); // the seed stays committed for the next drop
+    select d.id, u.balance from u, d`.catch((e) =>
+    findWritten(
+      e,
+      () => sql<{ id: number; balance: number }[]>`
+        select d.id, p.balance from public.plinko_drops d join public.profiles p on p.id = d.user_id
+        where d.user_id = ${userId} and d.server_seed = ${seed}`,
+    ),
+  );
+  if (!row) {
+    nextSeeds.set(userId, { seed, hash }); // unused, stays committed for the next drop
+    throw new UserError('Nemáš dost Martinů.');
+  }
 
-  nextSeeds.delete(userId);
   const drop: PlinkoDrop = { id: row.id, bet, risk, rows, path, slot, multiplier: m100 / 100, payout, serverSeed: seed, seedHash: hash, clientSeed };
   return { drop, balance: row.balance, nextSeedHash: nextSeed(userId).hash };
 }
@@ -96,7 +109,7 @@ export async function verify(id: unknown): Promise<PlinkoVerify> {
   const [r] = await sql<{ id: number; username: string; bet: number; risk: PlinkoRisk; rows: number; slot: number; multiplier_x100: number; payout: number; server_seed: string; server_seed_hash: string; client_seed: string; created_at: Date }[]>`
     select d.id, p.username, d.bet, d.risk, d.rows, d.slot, d.multiplier_x100, d.payout, d.server_seed, d.server_seed_hash, d.client_seed, d.created_at
     from public.plinko_drops d join public.profiles p on p.id = d.user_id
-    where d.id = ${Number(id) || 0}`;
+    where d.id = ${toId(id)}`;
   if (!r) throw new UserError('Hra neexistuje.');
   return {
     id: r.id,

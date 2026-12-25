@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import clsx from 'clsx';
 import { Hand, Plus, ShieldCheck, Split, X } from 'lucide-react';
@@ -23,7 +23,7 @@ import {
   type Card,
 } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
-import { useGame } from '@/lib/game/store';
+import { holdMoney, setBalance, useGame } from '@/lib/game/store';
 import { play } from '@/lib/sound';
 import { Amount, Coin } from '@/components/ui/Coin';
 import { PlayingCard } from './PlayingCard';
@@ -47,6 +47,9 @@ const CHIPS = [
   { value: 500, color: '#7b3fe4', ink: '#fff' },
 ];
 
+/** The buttons are off while cards are moving. */
+const NO_ACTIONS: BjGame['actions'] = { hit: false, stand: false, double: false, split: false, insurance: false };
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function Blackjack() {
@@ -61,6 +64,17 @@ export function Blackjack() {
   const [input, setInput] = useState('10');
   const tableRef = useRef<Table | null>(null);
   tableRef.current = table;
+  const gameRef = useRef<BjGame | null>(null);
+  gameRef.current = game;
+  /** A move is on its way or its cards are being dealt: what it brings is newer than any reload. */
+  const working = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -73,19 +87,27 @@ export function Blackjack() {
     } catch {}
   }, [input]);
 
-  // Resume a running game.
+  /** Loads the running game from the server. It may know one we do not, or have finished ours (another tab, a lost answer). */
+  const resync = useCallback(async () => {
+    if (working.current) return;
+    try {
+      const st = await request<BjState>('bj:state');
+      if (working.current) return;
+      if (st.game) {
+        setGame(st.game);
+        setTable({ hands: st.game.hands, dealer: st.game.dealer, active: st.game.active });
+      } else if (gameRef.current && gameRef.current.phase !== 'finished') {
+        setGame(null);
+        setTable(null);
+        pushToast({ kind: 'info', text: 'Hra mezitím skončila. Výsledek najdeš v profilu.' });
+      }
+    } catch {
+      // Tried again after a reconnect.
+    }
+  }, [pushToast]);
   useEffect(() => {
-    if (status !== 'online') return;
-    request<BjState>('bj:state').then(
-      (st) => {
-        if (st.game) {
-          setGame(st.game);
-          setTable({ hands: st.game.hands, dealer: st.game.dealer, active: st.game.active });
-        }
-      },
-      () => {},
-    );
-  }, [status]);
+    if (status === 'online') void resync();
+  }, [status, resync]);
 
   const amount = parseMartin(input);
   const validAmount = amount !== null && amount >= MIN_BET && amount <= MAX_BET;
@@ -93,11 +115,12 @@ export function Blackjack() {
   const locked = busy || animating;
   const setCents = (c: number) => setInput(toInput(Math.max(0, Math.min(MAX_BET, Math.floor(c)))));
 
-  /** Plays the server's events one by one onto the table, then shows the final state. */
-  async function animate(res: BjResponse, base: Table) {
+  /** Plays the server's events one by one onto the table, then shows the final state and the win. */
+  async function animate(res: BjResponse, base: Table, showWin: () => void) {
     setAnimating(true);
     let t: Table = { hands: base.hands.map((h) => ({ ...h, cards: [...h.cards] })), dealer: [...base.dealer], active: base.active };
     for (const e of res.events) {
+      if (!alive.current) break;
       t = applyEvent(t, e, res.game);
       setTable(t);
       if (e.type === 'reveal') play('cardflip');
@@ -105,15 +128,45 @@ export function Blackjack() {
       else play('deal', { rate: 0.95 + Math.random() * 0.1 });
       await sleep(e.type === 'split' ? 260 : STEP_MS);
     }
+    showWin();
+    if (!alive.current) return; // the player has left the page
     setGame(res.game);
     setTable({ hands: res.game.hands, dealer: res.game.dealer, active: res.game.active });
-    if (typeof res.balance === 'number') useGame.setState({ balance: res.balance });
     if (res.game.phase === 'finished') outcomeSound(res.game);
     setAnimating(false);
   }
 
+  /** Makes a move that costs `stake`, then deals its cards onto the table that `prepare` returns. */
+  async function send(stake: number, move: () => Promise<BjResponse>, prepare: (res: BjResponse) => Table) {
+    working.current = true;
+    setBusy(true);
+    const release = holdMoney(stake);
+    let showWin = () => {};
+    try {
+      const res = await move();
+      if (typeof res.balance === 'number') {
+        // The server has taken the stake and maybe paid the hand already; the win stays hidden until the last card.
+        if (res.game.phase === 'finished') showWin = holdMoney(res.game.payout);
+        release();
+        setBalance(res.balance);
+      }
+      const base = prepare(res);
+      setBusy(false);
+      await animate(res, base, showWin);
+      working.current = false;
+    } catch (e) {
+      pushToast({ kind: 'error', text: (e as Error).message });
+      setBusy(false);
+      working.current = false;
+      void resync();
+    } finally {
+      release();
+      showWin();
+    }
+  }
+
   async function deal() {
-    if (locked) return;
+    if (locked || working.current) return;
     if (!validAmount || amount === null) {
       pushToast({ kind: 'error', text: 'Zadej sázku od 1 do 100 000 Martinů.' });
       return;
@@ -122,50 +175,36 @@ export function Blackjack() {
       pushToast({ kind: 'error', text: 'Nemáš dost Martinů. Dobij si je ve Vkladu.' });
       return;
     }
-    setBusy(true);
-    useGame.setState((s) => ({ balance: s.balance - amount }));
     play('chipstack');
-    const empty: Table = { hands: [{ cards: [], bet: amount, doubled: false, splitAces: false, done: false }], dealer: [], active: 0 };
-    try {
-      const res = await request<BjResponse>('bj:start', { bet: amount, clientSeed: randomClientSeed() });
-      setGame({ ...res.game, phase: 'player', actions: { hit: false, stand: false, double: false, split: false, insurance: false } });
-      setTable(empty);
-      setBusy(false);
-      // The balance from the server already includes the stake; apply it after the deal.
-      await animate(res, empty);
-    } catch (e) {
-      useGame.setState((s) => ({ balance: s.balance + amount }));
-      pushToast({ kind: 'error', text: (e as Error).message });
-      setBusy(false);
-    }
+    await send(
+      amount,
+      () => request<BjResponse>('bj:start', { bet: amount, clientSeed: randomClientSeed() }),
+      (res) => {
+        const empty: Table = { hands: [{ cards: [], bet: amount, doubled: false, splitAces: false, done: false }], dealer: [], active: 0 };
+        setGame({ ...res.game, phase: 'player', actions: NO_ACTIONS });
+        setTable(empty);
+        return empty;
+      },
+    );
   }
 
   async function act(action: BjAction) {
-    if (locked || !game) return;
+    if (locked || working.current || !game) return;
     const extra = action === 'double' || action === 'split' ? game.hands[game.active]!.bet : action === 'insurance' ? Math.floor(game.bet / 2) : 0;
     if (extra > balance) {
       pushToast({ kind: 'error', text: 'Na tohle nemáš dost Martinů.' });
       return;
     }
-    setBusy(true);
-    if (extra > 0) {
-      useGame.setState((s) => ({ balance: s.balance - extra }));
-      play('chipstack');
-    } else {
-      play('click');
-    }
+    play(extra > 0 ? 'chipstack' : 'click');
     const base = tableRef.current ?? { hands: game.hands, dealer: game.dealer, active: game.active };
-    try {
-      const res = await request<BjResponse>('bj:action', { action });
-      setBusy(false);
-      // Hide the buttons while cards are moving.
-      setGame((g) => (g ? { ...g, actions: { hit: false, stand: false, double: false, split: false, insurance: false } } : g));
-      await animate(res, base);
-    } catch (e) {
-      if (extra > 0) useGame.setState((s) => ({ balance: s.balance + extra }));
-      pushToast({ kind: 'error', text: (e as Error).message });
-      setBusy(false);
-    }
+    await send(
+      extra,
+      () => request<BjResponse>('bj:action', { action }),
+      () => {
+        setGame((g) => g && { ...g, actions: NO_ACTIONS });
+        return base;
+      },
+    );
   }
 
   const a = game?.actions;

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   DEPOSIT_LIMIT_PER_HOUR,
   MIN_BET,
@@ -12,10 +13,20 @@ import {
   type UserStatus,
 } from '@martinbet/shared';
 import { sql, type Sql, type Tx } from './db';
-
 import { UserError } from './errors';
+import { toId } from './ids';
+import { retry } from './retry';
 
-export { UserError };
+/** What the player has right now. */
+export async function standing(userId: string): Promise<{ status: UserStatus; balance: number; balanceCzk: number } | null> {
+  const [u] = await sql<{ status: UserStatus; balance: number; balance_czk: number }[]>`
+    select status, balance, balance_czk from public.profiles where id = ${userId}`;
+  return u ? { status: u.status, balance: u.balance, balanceCzk: u.balance_czk } : null;
+}
+
+/** True when an earlier attempt of the same call already moved the money and only its answer got lost. */
+const booked = async (tx: Tx, userId: string, ref: string) =>
+  (await tx`select 1 from public.ledger where user_id = ${userId} and ref = ${ref} limit 1`).length > 0;
 
 async function limitFor(db: Sql | Tx, userId: string): Promise<DepositLimit> {
   const rows = await db<{ delta: number; created_at: Date }[]>`
@@ -35,9 +46,14 @@ export const depositLimit = (userId: string) => limitFor(sql, userId);
 /** Fake payment gateway: credits Martins, at most DEPOSIT_LIMIT_PER_HOUR per rolling hour. */
 export async function deposit(userId: string, amount: number) {
   if (!Number.isSafeInteger(amount) || amount < MIN_BET) throw new UserError('Minimální vklad je 1 Martin.');
-  return sql.begin(async (tx) => {
+  const ref = `fake-card:${randomUUID()}`;
+  return retry(() => sql.begin(async (tx) => {
     await tx`select pg_advisory_xact_lock(hashtext(${'deposit:' + userId}))`;
     const limit = await limitFor(tx, userId);
+    if (await booked(tx, userId, ref)) {
+      const [now] = await tx<{ balance: number }[]>`select balance from public.profiles where id = ${userId}`;
+      return { balance: now!.balance, limit };
+    }
     if (amount > limit.remaining) {
       throw new UserError(
         limit.remaining === 0
@@ -49,9 +65,9 @@ export async function deposit(userId: string, amount: number) {
       update public.profiles set balance = balance + ${amount} where id = ${userId} and status = 'active' returning balance`;
     if (!u) throw new UserError('Účet není aktivní.');
     await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref)
-             values (${userId}, ${amount}, ${u.balance}, 'deposit', 'fake-card')`;
+             values (${userId}, ${amount}, ${u.balance}, 'deposit', ${ref})`;
     return { balance: u.balance, limit: await limitFor(tx, userId) };
-  });
+  }));
 }
 
 export async function ledger(userId: string, before?: number): Promise<LedgerItem[]> {
@@ -87,7 +103,8 @@ export async function stats(userId: string): Promise<MyStats> {
   return { bets: b!.bets, wagered: b!.wagered, won: b!.won, biggestWin: b!.biggest, deposited: d!.total };
 }
 
-export async function fairRound(id: number): Promise<FairRound> {
+export async function fairRound(rawId: unknown): Promise<FairRound> {
+  const id = toId(rawId);
   const [r] = await sql<{ id: number; result: number; color: FairRound['color']; server_seed: string; server_seed_hash: string; drand_round: number; drand_randomness: string; chain_id: number; chain_index: number; finished_at: Date }[]>`
     select id, result, color, server_seed, server_seed_hash, drand_round, drand_randomness, chain_id, chain_index, finished_at
     from public.roulette_rounds where id = ${id} and status = 'finished'`;
@@ -104,12 +121,22 @@ export async function fairRound(id: number): Promise<FairRound> {
 }
 
 export async function chains(): Promise<ChainInfo[]> {
-  const rows = await sql<{ id: number; game: ChainInfo['game']; length: number; next_index: number; terminal_hash: string; created_at: Date }[]>`
-    select id, game, length, next_index, terminal_hash, created_at from public.seed_chains order by id desc`;
-  return rows.map((r) => ({ id: r.id, game: r.game, length: r.length, used: r.next_index, terminalHash: r.terminal_hash, createdAt: r.created_at.toISOString() }));
+  const rows = await sql<{ id: number; game: ChainInfo['game']; room: string | null; length: number; next_index: number; terminal_hash: string; created_at: Date }[]>`
+    select c.id, c.game, t.name as room, c.length, c.next_index, c.terminal_hash, c.created_at
+    from public.seed_chains c left join public.poker_tables t on t.id = c.table_id order by c.id desc`;
+  return rows.map((r) => ({ id: r.id, game: r.game, room: r.room, length: r.length, used: r.next_index, terminalHash: r.terminal_hash, createdAt: r.created_at.toISOString() }));
 }
 
 // --- admin -------------------------------------------------------------------
+
+/**
+ * Asks the database, not the socket: a socket keeps the profile it connected with, so somebody who is
+ * no longer an admin would keep the rights until they reload the page.
+ */
+export async function requireAdmin(userId: string): Promise<void> {
+  const [u] = await sql`select 1 from public.profiles where id = ${userId} and role = 'admin' and status = 'active'`;
+  if (!u) throw new UserError('Jen pro admina.');
+}
 
 type ProfileRow = { id: string; username: string; avatar_url: string | null; discord_id: string | null; role: UserRole; status: UserStatus; balance: number; balance_czk: number; created_at: Date };
 
@@ -125,12 +152,15 @@ export async function adminUsers(online: (id: string) => boolean): Promise<Admin
   return rows.map((r) => toAdminUser(r, online));
 }
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export async function adminUpdate(
   actorId: string,
   p: { userId: string; status?: UserStatus; role?: UserRole; grant?: number; grantCzk?: number },
   online: (id: string) => boolean,
 ): Promise<AdminUser> {
-  if (p.userId === actorId && (p.status && p.status !== 'active' || p.role && p.role !== 'admin')) {
+  if (typeof p.userId !== 'string' || !UUID.test(p.userId)) throw new UserError('Uživatel neexistuje.');
+  if (p.userId.toLowerCase() === actorId && (p.status && p.status !== 'active' || p.role && p.role !== 'admin')) {
     throw new UserError('Sám sebe zablokovat ani odebrat admina nemůžeš.');
   }
   if (p.status && !['pending', 'active', 'banned'].includes(p.status)) throw new UserError('Neplatný stav.');
@@ -138,7 +168,16 @@ export async function adminUpdate(
   if (p.grant !== undefined && (!Number.isSafeInteger(p.grant) || p.grant === 0)) throw new UserError('Neplatná částka.');
   if (p.grantCzk !== undefined && (!Number.isSafeInteger(p.grantCzk) || p.grantCzk === 0)) throw new UserError('Neplatná částka.');
 
-  return sql.begin(async (tx) => {
+  const ref = `admin:${actorId}:${randomUUID()}`;
+  const read = async (tx: Tx) => {
+    const [row] = await tx<ProfileRow[]>`
+      select id, username, avatar_url, discord_id, role, status, balance, balance_czk, created_at from public.profiles where id = ${p.userId} for update`;
+    if (!row) throw new UserError('Uživatel neexistuje.');
+    return toAdminUser(row, online);
+  };
+  return retry(() => sql.begin(async (tx) => {
+    const now = await read(tx);
+    if (await booked(tx, p.userId, ref)) return now;
     if (p.status) {
       await tx`update public.profiles set status = ${p.status},
                approved_at = case when ${p.status} = 'active' then coalesce(approved_at, now()) else approved_at end
@@ -151,7 +190,7 @@ export async function adminUpdate(
         where id = ${p.userId} and balance + ${p.grant} >= 0 returning balance`;
       if (!u) throw new UserError('Zůstatek by šel do mínusu.');
       await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref)
-               values (${p.userId}, ${p.grant}, ${u.balance}, 'admin', ${'admin:' + actorId})`;
+               values (${p.userId}, ${p.grant}, ${u.balance}, 'admin', ${ref})`;
     }
     if (p.grantCzk) {
       const [u] = await tx<{ balance: number }[]>`
@@ -159,13 +198,10 @@ export async function adminUpdate(
         where id = ${p.userId} and balance_czk + ${p.grantCzk} >= 0 returning balance_czk as balance`;
       if (!u) throw new UserError('Zůstatek Kč by šel do mínusu.');
       await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref, currency)
-               values (${p.userId}, ${p.grantCzk}, ${u.balance}, 'admin', ${'admin:' + actorId}, 'czk')`;
+               values (${p.userId}, ${p.grantCzk}, ${u.balance}, 'admin', ${ref}, 'czk')`;
     }
-    const [row] = await tx<ProfileRow[]>`
-      select id, username, avatar_url, discord_id, role, status, balance, balance_czk, created_at from public.profiles where id = ${p.userId}`;
-    if (!row) throw new UserError('Uživatel neexistuje.');
-    return toAdminUser(row, online);
-  });
+    return read(tx);
+  }));
 }
 
 // --- allowlist -----------------------------------------------------------------

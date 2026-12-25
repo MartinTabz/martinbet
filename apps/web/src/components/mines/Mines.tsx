@@ -19,7 +19,7 @@ import {
   type MinesState,
 } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
-import { useGame } from '@/lib/game/store';
+import { holdMoney, setBalance, useGame } from '@/lib/game/store';
 import { play } from '@/lib/sound';
 import { Amount, Coin } from '@/components/ui/Coin';
 import { BombIcon, GemIcon } from './Icons';
@@ -65,8 +65,12 @@ export function Mines() {
   const [cashing, setCashing] = useState(false);
   const [shake, setShake] = useState(false);
   const pendingRef = useRef<Set<number>>(new Set());
-  const gameRef = useRef(game);
-  gameRef.current = game;
+  /** The newest game, also for answers that arrive before the next render. */
+  const gameRef = useRef<MinesGame | null>(null);
+  const put = useCallback((g: MinesGame | null) => {
+    gameRef.current = g;
+    setGame(g);
+  }, []);
 
   useEffect(() => {
     setInput(load(BET_KEY, '10'));
@@ -80,21 +84,27 @@ export function Mines() {
   const changeTiles = (t: number) => {
     setTiles(t);
     setCount((c) => Math.min(t - 1, c));
-    if (gameRef.current && gameRef.current.status !== 'active') setGame(null);
+    if (gameRef.current && gameRef.current.status !== 'active') put(null);
   };
   useEffect(() => save(BET_KEY, input), [input]);
   useEffect(() => save(COUNT_KEY, String(count)), [count]);
 
-  // Resume a running game after reload / reconnect.
+  /** Loads the running game from the server. It may know one we do not, or have finished ours (another tab, a lost answer). */
+  const resync = useCallback(async () => {
+    try {
+      const st = await request<MinesState>('mines:state');
+      if (st.game) put(st.game);
+      else if (gameRef.current?.status === 'active') {
+        put(null);
+        pushToast({ kind: 'info', text: 'Hra mezitím skončila. Výsledek najdeš v profilu.' });
+      }
+    } catch {
+      // Tried again after a reconnect.
+    }
+  }, [put, pushToast]);
   useEffect(() => {
-    if (status !== 'online') return;
-    request<MinesState>('mines:state').then(
-      (st) => {
-        if (st.game) setGame(st.game);
-      },
-      () => {},
-    );
-  }, [status]);
+    if (status === 'online') void resync();
+  }, [status, resync]);
 
   const active = game?.status === 'active';
   const amount = parseMartin(input);
@@ -116,19 +126,42 @@ export function Mines() {
     setStarting(true);
     pendingRef.current.clear();
     setPending(new Set());
-    useGame.setState((s) => ({ balance: s.balance - amount }));
+    const release = holdMoney(amount);
     play('bet');
     try {
       const res = await request<{ game: MinesGame; balance: number }>('mines:start', { bet: amount, tiles, mines: count, clientSeed: randomClientSeed() });
-      setGame(res.game);
-      useGame.setState({ balance: res.balance });
+      put(res.game);
+      release();
+      setBalance(res.balance);
     } catch (e) {
-      useGame.setState((s) => ({ balance: s.balance + amount }));
+      release();
       pushToast({ kind: 'error', text: (e as Error).message });
+      void resync();
     } finally {
       setStarting(false);
     }
   }
+
+  /** Shows what a reveal or a cash-out came to. Either can find out that the game has already ended on a mine. */
+  const receive = useCallback(
+    (next: MinesGame, balance?: number) => {
+      const prev = gameRef.current;
+      // Several clicks can be on their way: only the first answer ends the game, and an older one changes nothing.
+      if (prev?.id === next.id && (prev.status !== 'active' || (next.status === 'active' && next.revealed.length < prev.revealed.length))) return;
+      put(next);
+      if (typeof balance === 'number') setBalance(balance);
+      if (next.status === 'busted') {
+        play('explode');
+        setShake(true);
+        setTimeout(() => setShake(false), 450);
+      } else if (next.status === 'cashed') {
+        play(next.multiplier >= 10 ? 'bigwin' : 'win');
+      } else {
+        play('gem', { rate: Math.min(1.6, 1 + next.revealed.length * 0.04) });
+      }
+    },
+    [put],
+  );
 
   const reveal = useCallback(
     async (tile: number) => {
@@ -140,33 +173,19 @@ export function Mines() {
       play('flip', { rate: 0.95 + Math.random() * 0.1 });
       try {
         const res = await request<{ game: MinesGame; balance?: number }>('mines:reveal', { tile });
-        const next = res.game;
-        setGame((prev) => {
-          // Ignore an older answer that arrives after a newer one.
-          if (prev && prev.id === next.id && prev.status === 'active' && next.status === 'active' && next.revealed.length < prev.revealed.length) return prev;
-          if (prev && prev.id === next.id && prev.status !== 'active') return prev;
-          return next;
-        });
-        if (next.status === 'busted') {
-          play('explode');
-          setShake(true);
-          setTimeout(() => setShake(false), 450);
-        } else if (next.status === 'cashed') {
-          play(next.multiplier >= 10 ? 'bigwin' : 'win');
-          if (typeof res.balance === 'number') useGame.setState({ balance: res.balance });
-        } else {
-          play('gem', { rate: Math.min(1.6, 1 + next.revealed.length * 0.04) });
-        }
+        receive(res.game, res.balance);
       } catch (e) {
-        // After a bust the remaining clicks in flight are simply rejected.
-        if (gameRef.current?.status === 'active') pushToast({ kind: 'error', text: (e as Error).message });
+        // After the end of a game the remaining clicks in flight are simply rejected.
+        if (gameRef.current?.status === 'active') {
+          pushToast({ kind: 'error', text: (e as Error).message });
+          void resync();
+        }
       } finally {
         pendingRef.current.delete(tile);
         setPending(new Set(pendingRef.current));
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pushToast],
+    [pushToast, receive, resync],
   );
 
   async function cashout() {
@@ -174,11 +193,12 @@ export function Mines() {
     setCashing(true);
     try {
       const res = await request<{ game: MinesGame; balance: number }>('mines:cashout');
-      setGame(res.game);
-      useGame.setState({ balance: res.balance });
-      play(res.game.multiplier >= 10 ? 'bigwin' : 'win');
+      receive(res.game, res.balance);
     } catch (e) {
-      pushToast({ kind: 'error', text: (e as Error).message });
+      if (gameRef.current?.status === 'active') {
+        pushToast({ kind: 'error', text: (e as Error).message });
+        void resync();
+      }
     } finally {
       setCashing(false);
     }

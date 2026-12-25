@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { sql, type Tx } from './db';
+import type { Sql, Tx } from './db';
 
 /**
  * Hash chain: s0 = random secret, s(i+1) = sha256(s(i)), terminal = s(L) is public.
@@ -24,34 +24,49 @@ export interface ChainSeed {
 
 export type ChainGame = 'roulette' | 'crash' | 'blackjack' | 'poker';
 
-async function createChain(tx: Tx, game: ChainGame) {
+async function createChain(tx: Tx, game: ChainGame, tableId?: number) {
   const secret = randomBytes(32).toString('hex');
   let s = secret;
   for (let i = 0; i < CHAIN_LENGTH; i++) s = sha(s);
-  const [row] = await tx<{ id: number }[]>`
-    insert into public.seed_chains (game, secret, length, terminal_hash) values (${game}, ${secret}, ${CHAIN_LENGTH}, ${s}) returning id`;
-  console.log(`[chain] created ${game} chain #${row!.id}, terminal hash ${s}`);
+  const [row] = await (tableId === undefined
+    ? tx<{ id: number }[]>`
+        insert into public.seed_chains (game, secret, length, terminal_hash) values (${game}, ${secret}, ${CHAIN_LENGTH}, ${s}) returning id`
+    : tx<{ id: number }[]>`
+        insert into public.seed_chains (game, secret, length, terminal_hash, table_id) values (${game}, ${secret}, ${CHAIN_LENGTH}, ${s}, ${tableId}) returning id`);
+  console.log(`[chain] created ${game} chain #${row!.id}${tableId === undefined ? '' : ` for table ${tableId}`}, terminal hash ${s}`);
 }
 
-/** Takes the next unused seed of the game's chain (creating a new chain when the current one runs out). */
-export async function takeNextSeed(tx: Tx, game: ChainGame): Promise<ChainSeed> {
+/**
+ * Takes the next unused seed of the game's chain (creating a new chain when the current one runs out).
+ *
+ * A revealed seed gives away every earlier seed of its chain, so one chain must never serve two rounds
+ * that run at the same time. Games with more tables (poker) pass `tableId` and get a chain per table.
+ */
+export async function takeNextSeed(tx: Tx, game: ChainGame, tableId?: number): Promise<ChainSeed> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const [row] = await tx<{ id: number; secret: string; length: number; idx: number }[]>`
       update public.seed_chains set next_index = next_index + 1
-      where id = (select id from public.seed_chains where game = ${game} and next_index < length order by id limit 1 for update)
+      where id = (
+        select id from public.seed_chains
+        where game = ${game} and next_index < length ${tableId === undefined ? tx`` : tx`and table_id = ${tableId}`}
+        order by id limit 1 for update
+      )
       returning id, secret, length, next_index - 1 as idx`;
     if (row) {
       const seed = seedAt(row.secret, row.length, row.idx);
       return { chainId: row.id, chainIndex: row.idx, seed, seedHash: sha(seed) };
     }
-    await createChain(tx, game);
+    await createChain(tx, game, tableId);
   }
   throw new Error('could not take a seed');
 }
 
-/** Re-derives the seed of an existing round (used for recovery after a restart). */
-export async function seedFor(chainId: number, chainIndex: number): Promise<string> {
-  const [row] = await sql<{ secret: string; length: number }[]>`
+/**
+ * Re-derives the seed of an existing round. Inside a transaction pass its `tx`: a second connection from
+ * the pool could wait for people who themselves wait for the rows this transaction has locked.
+ */
+export async function seedFor(db: Sql | Tx, chainId: number, chainIndex: number): Promise<string> {
+  const [row] = await db<{ secret: string; length: number }[]>`
     select secret, length from public.seed_chains where id = ${chainId}`;
   if (!row) throw new Error(`chain ${chainId} missing`);
   return seedAt(row.secret, row.length, chainIndex);

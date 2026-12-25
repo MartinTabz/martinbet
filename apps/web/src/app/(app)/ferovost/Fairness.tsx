@@ -220,7 +220,7 @@ export function Fairness() {
           {chains.map((c) => (
             <li key={c.id} className="rounded-lg border border-line bg-bg p-3 text-sm">
               <div className="flex flex-wrap justify-between gap-2 text-xs font-semibold text-muted">
-                <span>Řetěz #{c.id} · {c.game === 'crash' ? 'Crash' : c.game === 'blackjack' ? 'Blackjack stůl' : c.game === 'poker' ? 'Poker' : 'Ruleta'} · vytvořen {new Date(c.createdAt).toLocaleDateString('cs-CZ')}</span>
+                <span>Řetěz #{c.id} · {c.game === 'crash' ? 'Crash' : c.game === 'blackjack' ? 'Blackjack stůl' : c.game === 'poker' ? (c.room ? `Poker · ${c.room}` : 'Poker') : 'Ruleta'} · vytvořen {new Date(c.createdAt).toLocaleDateString('cs-CZ')}</span>
                 <span>
                   použito {c.used.toLocaleString('cs-CZ')} / {c.length.toLocaleString('cs-CZ')}
                 </span>

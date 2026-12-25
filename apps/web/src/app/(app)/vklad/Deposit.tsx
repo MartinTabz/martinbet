@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { Check, Lock, Loader2, ShieldAlert } from 'lucide-react';
 import { DEPOSIT_LIMIT_PER_HOUR, DEPOSIT_PRESETS, MIN_BET, martins, parseMartin, type DepositLimit } from '@martinbet/shared';
 import { request } from '@/lib/game/socket';
 import { play } from '@/lib/sound';
-import { useGame } from '@/lib/game/store';
+import { serverNow, setBalance, useGame } from '@/lib/game/store';
 import { Amount, Coin } from '@/components/ui/Coin';
 import { Logo } from '@/components/ui/Logo';
 
@@ -20,10 +20,34 @@ export function Deposit() {
   const [step, setStep] = useState<Step>('amount');
   const [error, setError] = useState<string | null>(null);
 
+  /** How many times in a row the limit could not be loaded. */
+  const [misses, setMisses] = useState(0);
+
+  const loadLimit = useCallback(
+    () =>
+      request<DepositLimit>('deposit:limit').then(
+        (l) => {
+          setLimit(l);
+          setMisses(0);
+        },
+        () => setMisses((n) => n + 1),
+      ),
+    [],
+  );
   useEffect(() => {
-    if (status !== 'online') return;
-    request<DepositLimit>('deposit:limit').then(setLimit, () => {});
-  }, [status]);
+    if (status === 'online') void loadLimit();
+  }, [status, loadLimit]);
+  useEffect(() => {
+    if (misses === 0 || status !== 'online') return;
+    const timer = setTimeout(() => void loadLimit(), Math.min(30_000, misses * 5000));
+    return () => clearTimeout(timer);
+  }, [misses, status, loadLimit]);
+  // Load it again when the next part of the limit is free.
+  useEffect(() => {
+    if (!limit?.nextAt) return;
+    const timer = setTimeout(() => void loadLimit(), Math.max(1000, Date.parse(limit.nextAt) - serverNow()) + 1000);
+    return () => clearTimeout(timer);
+  }, [limit, loadLimit]);
 
   const amount = parseMartin(input);
   const remaining = limit?.remaining ?? DEPOSIT_LIMIT_PER_HOUR;
@@ -38,13 +62,14 @@ export function Deposit() {
     await new Promise((r) => setTimeout(r, 1400));
     try {
       const res = await request<{ balance: number; limit: DepositLimit }>('deposit', { amount });
-      useGame.setState({ balance: res.balance });
+      setBalance(res.balance);
       setLimit(res.limit);
       setStep('done');
       play('deposit');
     } catch (e) {
       setError((e as Error).message);
       setStep('pay');
+      void loadLimit();
     }
   }
 
@@ -106,7 +131,10 @@ export function Deposit() {
                 <Amount cents={amount} className="text-lg font-extrabold" coinClass="size-5" />
               </div>
               {error && <p className="mt-3 text-sm font-semibold text-red-hi">{error}</p>}
-              <button onClick={pay} disabled={step === 'processing'} className="btn-gold mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-lg">
+              {step === 'pay' && amount > remaining && (
+                <p className="mt-2 text-sm font-semibold text-red-hi">Tuto hodinu můžeš vložit ještě nejvýš {martins(remaining)}.</p>
+              )}
+              <button onClick={pay} disabled={step === 'processing' || !valid} className="btn-gold mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-lg">
                 {step === 'processing' ? (
                   <>
                     <Loader2 className="size-4 animate-spin" /> Zpracovávám platbu…

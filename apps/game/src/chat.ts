@@ -1,6 +1,6 @@
 import { CHAT_MAX_LENGTH, type ChatMessage, type PublicUser } from '@martinbet/shared';
 import { sql } from './db';
-import { UserError } from './wallet';
+import { UserError } from './errors';
 
 type Row = { id: number; body: string; created_at: Date; user_id: string; username: string; avatar_url: string | null };
 

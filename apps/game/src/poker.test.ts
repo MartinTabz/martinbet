@@ -3,26 +3,55 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POKER_TIMING, cardFromIndex, pokerDeal, pokerDeck, type Card, type PokerConfig, type PokerHole, type PokerView, type PublicUser } from '@martinbet/shared';
-import { PokerTable, type PokerHandPlayer, type PokerStore } from './poker';
+import { PokerRooms, PokerTable, type PokerHandPlayer, type PokerStore } from './poker';
 import { UserError } from './errors';
 
 const START = 1_000_00;
 
 class FakeStore implements PokerStore {
   wallets = new Map<string, number>();
-  seats = new Map<string, { seat: number; stack: number }>(); // userId → seat at table 1
+  rows = new Map<string, { seat: number; stack: number }>(); // userId → seat at table 1
   hands = new Map<number, { status: 'playing' | 'finished' | 'cancelled'; seed: string; randomness?: string; button: number; board?: Card[]; players?: PokerHandPlayer[]; pot?: number }>();
   private nextId = 0;
   failFinish = false;
+  /** The database does not answer at all. */
+  down = false;
+  /** How long the seats take to load (a connection that hangs until it times out). */
+  slowMs = 0;
+  /** Statements that go through although the caller gets an error: the connection dropped before the answer. */
+  lose = new Set<'sit' | 'topUp' | 'stand' | 'finish'>();
 
+  private alive() {
+    if (this.down) throw new Error('db down');
+  }
+  private answer<T>(op: 'sit' | 'topUp' | 'stand' | 'finish', v: T): T {
+    if (this.lose.delete(op)) throw new Error('CONNECTION_CLOSED');
+    return v;
+  }
+  /** Whose writes the last read of the seats waited for. */
+  waitedFor: string[] | null = null;
+  async seats(_t: number, writers: string[]) {
+    this.waitedFor = writers;
+    if (this.slowMs) await new Promise((r) => setTimeout(r, this.slowMs));
+    this.alive();
+    return [...this.rows].map(([userId, r]) => ({ ...r, user: U.find((u) => u.id === userId)! }));
+  }
+  /** So many reads of a wallet fail. */
+  balanceLost = 0;
+  async balance(userId: string) {
+    this.alive();
+    if (this.balanceLost-- > 0) throw new Error('CONNECTION_CLOSED');
+    return this.wallet(userId);
+  }
   wallet(u: string) {
     return this.wallets.get(u) ?? START;
   }
   /** Money is never created or lost. */
   total() {
-    return [...this.wallets.values()].reduce((s, v) => s + v, 0) + [...this.seats.values()].reduce((s, v) => s + v.stack, 0);
+    return [...this.wallets.values()].reduce((s, v) => s + v, 0) + [...this.rows.values()].reduce((s, v) => s + v.stack, 0);
   }
   async createHand(_t: number, h: { button: number }) {
+    this.alive();
     const id = ++this.nextId;
     this.hands.set(id, { status: 'playing', seed: `seed${id}`, button: h.button });
     return { id, seed: `seed${id}`, seedHash: `hash${id}` };
@@ -31,39 +60,47 @@ class FakeStore implements PokerStore {
     this.hands.get(id)!.randomness = randomness;
   }
   async finishHand(_t: number, id: number, _seed: string, board: Card[], pot: number, players: PokerHandPlayer[]) {
+    this.alive();
     if (this.failFinish) throw new Error('db down');
     const h = this.hands.get(id)!;
+    if (h.status === 'finished') return;
     if (h.status !== 'playing') throw new Error('not playing');
     for (const p of players) {
-      const s = this.seats.get(p.userId);
+      const s = this.rows.get(p.userId);
       if (!s || s.seat !== p.seat || s.stack !== p.startStack) throw new Error(`seat ${p.seat} mismatch`);
     }
-    for (const p of players) this.seats.get(p.userId)!.stack = p.endStack;
+    for (const p of players) this.rows.get(p.userId)!.stack = p.endStack;
     Object.assign(h, { status: 'finished', board, players, pot });
+    this.answer('finish', null);
   }
   async cancelHand(id: number) {
+    this.alive();
     const h = this.hands.get(id)!;
-    if (h.status === 'playing') h.status = 'cancelled';
+    if (h.status === 'finished') return false;
+    h.status = 'cancelled';
+    return true;
   }
   async sit(_t: number, seat: number, userId: string, amount: number) {
-    if (this.seats.has(userId) || [...this.seats.values()].some((s) => s.seat === seat)) throw new UserError('dup');
+    this.alive();
+    if (this.rows.has(userId) || [...this.rows.values()].some((s) => s.seat === seat)) throw new UserError('dup');
     if (this.wallet(userId) < amount) throw new UserError('Nemáš dost Martinů.');
     this.wallets.set(userId, this.wallet(userId) - amount);
-    this.seats.set(userId, { seat, stack: amount });
-    return this.wallet(userId);
+    this.rows.set(userId, { seat, stack: amount });
+    return this.answer('sit', this.wallet(userId));
   }
   async topUp(_t: number, _seat: number, userId: string, amount: number) {
     if (this.wallet(userId) < amount) throw new UserError('Nemáš dost Martinů.');
     this.wallets.set(userId, this.wallet(userId) - amount);
-    this.seats.get(userId)!.stack += amount;
-    return this.wallet(userId);
+    this.rows.get(userId)!.stack += amount;
+    return this.answer('topUp', this.wallet(userId));
   }
   async stand(_t: number, userId: string) {
-    const s = this.seats.get(userId);
+    this.alive();
+    const s = this.rows.get(userId);
     if (!s) throw new UserError('U stolu nesedíš.');
-    this.seats.delete(userId);
+    this.rows.delete(userId);
     this.wallets.set(userId, this.wallet(userId) + s.stack);
-    return { stack: s.stack, balance: this.wallet(userId) };
+    return this.answer('stand', { stack: s.stack, balance: this.wallet(userId) });
   }
 }
 
@@ -179,8 +216,8 @@ describe('poker table', () => {
     expect(seatOf(B).handName).toBe('Pár');
     expect(seatOf(A).cards?.map((c) => c.rank)).toEqual([13, 13]);
     expect(end.serverSeed).toBe('seed1');
-    expect(store.seats.get('bob')!.stack).toBe(6300);
-    expect(store.seats.get('alice')!.stack).toBe(3700);
+    expect(store.rows.get('bob')!.stack).toBe(6300);
+    expect(store.rows.get('alice')!.stack).toBe(3700);
     expect(store.total()).toBe(START * U.length);
 
     // The next hand starts by itself; the button moves.
@@ -243,8 +280,8 @@ describe('poker table', () => {
     const end = await until((x) => x.phase === 'showdown');
     expect(end.seats[0]!.won).toBe(250);
     await until((x) => x.phase === 'waiting');
-    expect(store.seats.has('bob')).toBe(false);
-    expect(store.seats.has('cyril')).toBe(false);
+    expect(store.rows.has('bob')).toBe(false);
+    expect(store.rows.has('cyril')).toBe(false);
     expect(store.wallet('bob')).toBe(START - 50);
     expect(store.wallet('cyril')).toBe(START - 100);
     expect(balances).toContainEqual(['bob', START - 50]);
@@ -284,7 +321,7 @@ describe('poker table', () => {
     await table.sit(B, 1, 5000);
     await until((x) => x.phase === 'preflop');
     await expect(table.topUp('bob', 100)).rejects.toThrow('po skončení hry');
-    expect(store.seats.get('alice')!.stack).toBe(9000);
+    expect(store.rows.get('alice')!.stack).toBe(9000);
   });
 
   it('away players are not dealt in and get stood up after 10 minutes', async () => {
@@ -300,7 +337,7 @@ describe('poker table', () => {
       await vi.advanceTimersByTimeAsync(5000);
       await table.sweep();
     }
-    expect(store.seats.has('cyril')).toBe(false);
+    expect(store.rows.has('cyril')).toBe(false);
     expect(store.wallet('cyril')).toBe(START);
     expect(v().seats[2]!.user).toBeNull();
   });
@@ -312,14 +349,14 @@ describe('poker table', () => {
     await until((x) => x.phase === 'preflop' && x.turn !== null);
     await table.close();
     await expect(table.sit(C, 2, 5000)).rejects.toThrow('zavírá');
-    expect(store.seats.size).toBe(2);
+    expect(store.rows.size).toBe(2);
     await act('alice', 'fold');
     for (let i = 0; i < 40 && !isClosed(); i++) {
       await vi.advanceTimersByTimeAsync(500);
       await table.sweep();
     }
     expect(isClosed()).toBe(true);
-    expect(store.seats.size).toBe(0);
+    expect(store.rows.size).toBe(0);
     expect(store.total()).toBe(START * U.length);
   });
 
@@ -375,5 +412,175 @@ describe('poker table', () => {
     }
     expect(finished).toBeGreaterThanOrEqual(40);
     expect(cardFromIndex(0)).toEqual({ rank: 1, suit: 's' });
+  });
+
+  it('a buy-in whose answer got lost seats the player all the same', async () => {
+    const { store, table, v, balances, seatOf } = setup();
+    store.lose.add('sit');
+    expect(await table.sit(A, 0, 5000)).toEqual({ balance: START - 5000 });
+    expect(seatOf(A)).toMatchObject({ index: 0, stack: 5000 });
+    expect(balances.at(-1)).toEqual(['alice', START - 5000]);
+    expect(store.waitedFor).toEqual(['alice']); // her write could still be on the way to the disk
+
+    store.lose.add('topUp');
+    expect(await table.topUp('alice', 1000)).toEqual({ balance: START - 6000 });
+    expect(seatOf(A).stack).toBe(6000);
+    expect(balances.at(-1)).toEqual(['alice', START - 6000]);
+
+    // Standing up went through as well: the player is told so, and gets the chips once.
+    store.lose.add('stand');
+    await table.stand('alice');
+    expect(v().seats[0]!.user).toBeNull();
+    expect(balances.at(-1)).toEqual(['alice', START]);
+    expect(store.total()).toBe(START * U.length);
+    await expect(table.stand('alice')).rejects.toThrow('U stolu nesedíš');
+  });
+
+  it('a hand whose last answer got lost is finished, not cancelled', async () => {
+    const { store, table, until, notices, act, v } = setup();
+    await table.sit(A, 0, 5000);
+    await table.sit(B, 1, 5000);
+    await until((x) => x.phase === 'preflop' && x.turn === 0);
+    store.lose.add('finish');
+    await act('alice', 'fold');
+    await until((x) => x.phase === 'showdown');
+    expect(store.hands.get(1)!.status).toBe('finished');
+    expect(v().seats.slice(0, 2).map((s) => s.stack)).toEqual([4950, 5050]);
+    // The next hand starts from the same stacks as the database has, and finishes too.
+    await until((x) => x.handId === 2 && x.turn === 1);
+    await act('bob', 'fold');
+    await until((x) => x.phase === 'showdown' && x.handId === 2);
+    expect(store.hands.get(2)!.status).toBe('finished');
+    expect(notices).toEqual([]);
+  });
+
+  it('no chips move while the database is away; afterwards the table agrees with it', async () => {
+    const { store, table, until, notices, act, v } = setup();
+    await table.sit(A, 0, 5000);
+    await table.sit(B, 1, 5000);
+    await until((x) => x.phase === 'preflop' && x.turn === 0);
+    store.down = true;
+    await act('alice', 'fold');
+    await until((x) => x.phase === 'waiting');
+    expect(notices).toEqual([expect.stringContaining('jakmile to půjde')]);
+    await expect(table.sit(C, 2, 5000)).rejects.toThrow('db down');
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(v().handId).toBeNull();
+    expect(store.hands.size).toBe(1);
+
+    store.down = false;
+    await table.sweep();
+    expect(store.hands.get(1)!.status).toBe('cancelled');
+    expect(notices).toHaveLength(2);
+    expect(notices[1]).toContain('žetony zůstaly');
+    expect(v().seats.slice(0, 2).map((s) => s.stack)).toEqual([5000, 5000]);
+    await until((x) => x.phase === 'preflop' && x.handId === 2);
+    expect(store.total()).toBe(START * U.length);
+  });
+
+  it('cashes a leaving player out with the next sweep when the first try failed', async () => {
+    const { store, table, until, act } = setup();
+    await table.sit(A, 0, 5000);
+    await table.sit(B, 1, 5000);
+    await until((x) => x.phase === 'preflop' && x.turn === 0);
+    await act('alice', 'fold');
+    await table.stand('alice'); // still in the hand: leaves after it
+    await until((x) => x.phase === 'showdown');
+    // The result stays on the table for everyone, also when a sweep comes by.
+    await table.sweep();
+    expect(store.rows.has('alice')).toBe(true);
+    store.down = true;
+    await until((x) => x.phase === 'waiting');
+    expect(store.rows.has('alice')).toBe(true);
+    store.down = false;
+    await table.sweep();
+    expect(store.rows.has('alice')).toBe(false);
+    expect(store.wallet('alice')).toBe(START - 50);
+  });
+
+  it('a closed room disappears even when a cash-out went through without an answer', async () => {
+    const { store, table, isClosed } = setup();
+    await table.sit(A, 0, 5000);
+    store.lose.add('stand');
+    await table.close();
+    expect(isClosed()).toBe(true);
+    expect(store.wallet('alice')).toBe(START);
+  });
+
+  it('a balance that could not be read is sent with the next sweep', async () => {
+    const { store, table, balances } = setup();
+    await table.sit(A, 0, 5000);
+    store.lose.add('stand');
+    store.balanceLost = 1;
+    await table.stand('alice');
+    expect(balances.at(-1)).not.toEqual(['alice', START]);
+    await table.sweep();
+    expect(balances.at(-1)).toEqual(['alice', START]);
+    const n = balances.length;
+    await table.sweep();
+    expect(balances).toHaveLength(n);
+  });
+
+  it('an outage does not hold up the players of a running hand', async () => {
+    const { store, table, until } = setup();
+    await table.sit(A, 0, 5000);
+    await table.sit(B, 1, 5000);
+    await until((x) => x.phase === 'preflop' && x.turn === 0);
+    store.down = true;
+    await expect(table.sit(C, 2, 5000)).rejects.toThrow('db down');
+    store.slowMs = 15_000;
+    void table.sweep();
+    let acted = false;
+    void table.act('alice', 'call', undefined).then(() => (acted = true));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(acted).toBe(true);
+  });
+
+  it('gives the full time for a decision even when the table was busy before it', async () => {
+    const { store, table, until, act } = setup();
+    await table.sit(A, 0, 5000);
+    await table.sit(B, 1, 5000);
+    await until((x) => x.phase === 'preflop' && x.turn === 0);
+    await act('alice', 'call');
+    await act('bob', 'check');
+    // Somebody keeps trying to sit down while the database hangs, so the flop is dealt after one try and the turn waits for the next.
+    store.down = true;
+    await expect(table.sit(C, 2, 5000)).rejects.toThrow('db down');
+    store.slowMs = 15_000;
+    for (let i = 0; i < 3; i++) {
+      void table.sit(C, 2, 5000).catch(() => {});
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    const x = await until((y) => y.phase === 'flop' && y.turn !== null);
+    expect(x.deadline! - Date.now()).toBeGreaterThan(CONFIG.decisionMs - 100);
+  });
+
+  it('ignores an action that belongs to an earlier turn', async () => {
+    const { table, until, act, seatOf } = setup();
+    await table.sit(A, 0, 5000);
+    await table.sit(B, 1, 5000);
+    await until((x) => x.phase === 'preflop' && x.turn === 0);
+    await act('alice', 'call');
+    await act('bob', 'check');
+    const flop = await until((x) => x.phase === 'flop' && x.turn === 1);
+    // Bob clicks all-in, but the packet waits for his connection: the server checks for him and deals on.
+    await until((x) => x.turn === 0);
+    await act('alice', 'check');
+    const turn = await until((x) => x.phase === 'turn' && x.turn === 1);
+    await expect(table.act('bob', 'allin', undefined, flop.deadline)).rejects.toThrow('Teď nejsi na tahu');
+    expect(seatOf(B).allIn).toBe(false);
+    await table.act('bob', 'check', undefined, turn.deadline);
+  });
+});
+
+describe('poker rooms', () => {
+  it('finds rooms only by a number, whatever the browser sends', () => {
+    const rooms = new PokerRooms((id, config, seated) => new PokerTable(id, config, new FakeStore(), async () => '', { table() {}, hole() {}, balance() {}, notice() {}, lobby() {}, closed() {} }, seated));
+    rooms.add(1, CONFIG);
+    expect(rooms.find(1)?.id).toBe(1);
+    for (const id of [undefined, null, '1', 2, {}, { valueOf: 1, toString: 1 }]) {
+      expect(rooms.find(id)).toBeUndefined();
+      expect(() => rooms.get(id)).toThrow(UserError);
+    }
   });
 });

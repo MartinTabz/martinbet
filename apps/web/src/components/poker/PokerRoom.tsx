@@ -21,8 +21,12 @@ type Modal = { kind: 'sit'; seat: number } | { kind: 'topup' } | { kind: 'stand'
 
 /** A poker room over the whole screen: logo top left, table in the middle, the room's chat on the right. */
 export function PokerRoom({ tableId, preview }: { tableId: number; preview?: boolean }) {
-  const table = usePoker((s) => s.table);
-  const error = usePoker((s) => s.error);
+  const last = usePoker((s) => s.table);
+  const failed = usePoker((s) => s.error);
+  // The last view of a room that is being closed: the hand is over and everybody has their chips back.
+  const closed = !!last?.closing && last.phase === 'waiting' && last.seats.every((s) => !s.user);
+  const table = closed ? null : last;
+  const error = closed ? 'Místnost je zavřená.' : failed;
   const status = useGame((s) => s.status);
   const chatCount = usePoker((s) => s.chat.length);
   const [chatOpen, setChatOpen] = useState(false);
@@ -85,7 +89,7 @@ export function PokerRoom({ tableId, preview }: { tableId: number; preview?: boo
           {unread > 0 && <span className="absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full bg-gold px-1 text-[9px] font-black text-on-gold">{unread > 9 ? '9+' : unread}</span>}
         </button>
         <div className="hidden h-[min(19rem,42vh)] w-64 overflow-hidden rounded-xl border border-line bg-panel/90 shadow-2xl backdrop-blur xl:flex 2xl:w-72">
-          <RoomChat />
+          <RoomChat closed={!!error} />
         </div>
       </div>
 
@@ -110,7 +114,7 @@ export function PokerRoom({ tableId, preview }: { tableId: number; preview?: boo
             chatOpen ? 'translate-x-0' : 'translate-x-full',
           )}
         >
-          <RoomChat onClose={() => setChatOpen(false)} />
+          <RoomChat onClose={() => setChatOpen(false)} closed={!!error} />
         </aside>
       </div>
 

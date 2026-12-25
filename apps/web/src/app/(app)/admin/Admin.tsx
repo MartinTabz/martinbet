@@ -40,6 +40,7 @@ export function Admin({ selfId, preview }: { selfId: string; preview?: AdminUser
       return true;
     } catch (e) {
       pushToast({ kind: 'error', text: (e as Error).message });
+      if (!preview) void load(); // the change may have gone through all the same
       return false;
     } finally {
       setBusy(null);

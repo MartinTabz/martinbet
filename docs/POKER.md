@@ -61,7 +61,9 @@
 
 ## 5. Férovost (provably fair)
 
-Jako blackjack stůl: **vlastní hash řetěz** (`seed_chains.game = 'poker'`) + **drand**. Při začátku hry se zveřejní
+Jako blackjack stůl: **hash řetěz** (`seed_chains.game = 'poker'`) + **drand**. **Každá místnost má svůj řetěz**
+(`seed_chains.table_id`): hash další hry je seed té předchozí, takže dvě hry na jednom řetězu nesmí běžet naráz –
+hash z jedné místnosti by prozradil karty v druhé. Při začátku hry se zveřejní
 hash seedu, zvolí se drand kolo, které vyjde až po začátku hry (min. +1 s). Balíček = skutečných 52 karet
 zamíchaných Fisher–Yatesem:
 

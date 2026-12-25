@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { martins, type BjtAction, type BjtState, type BjtView } from '@martinbet/shared';
 import { play } from '@/lib/sound';
 import { getSocket, request } from './socket';
-import { useGame } from './store';
+import { setBalance, useGame } from './store';
 
 interface TableStore {
   /** The table page is open (we are in the table room). */
@@ -119,19 +119,22 @@ export async function bet(seats: number[], amount: number) {
     }
     const res = await send<{ balance: number }>('bjt:bet', { seat, amount });
     if (!res) return;
-    useGame.setState({ balance: res.balance });
+    setBalance(res.balance);
     play('bet', { rate: 0.95 + Math.random() * 0.1 });
   }
 }
 
 export async function act(seat: number, action: BjtAction) {
-  const res = await send<{ balance?: number }>('bjt:action', { seat, action });
-  if (res && typeof res.balance === 'number') useGame.setState({ balance: res.balance });
+  if (get().busy) return;
+  // The deadline says which decision this is, so a late click cannot count for the next hand.
+  const res = await send<{ balance?: number }>('bjt:action', { seat, action, deadline: get().table?.deadline });
+  if (res && typeof res.balance === 'number') setBalance(res.balance);
   if (res) play(action === 'double' || action === 'split' ? 'chipstack' : 'click');
 }
 
 export async function insure(seat: number, take: boolean) {
+  if (get().busy) return;
   const res = await send<{ balance?: number }>('bjt:insurance', { seat, take });
-  if (res && typeof res.balance === 'number') useGame.setState({ balance: res.balance });
+  if (res && typeof res.balance === 'number') setBalance(res.balance);
   if (res) play(take ? 'chipstack' : 'ui');
 }

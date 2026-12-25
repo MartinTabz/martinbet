@@ -11,7 +11,7 @@ import {
 } from '@martinbet/shared';
 import { play } from '@/lib/sound';
 import { getSocket, request } from './socket';
-import { useGame } from './store';
+import { setBalance, useGame } from './store';
 
 interface CrashStore {
   /** The crash page is open (we are in the crash room). */
@@ -127,7 +127,7 @@ export async function crashBet(amount: number, auto: number | null): Promise<boo
   set({ placing: true });
   try {
     const res = await request<{ balance: number; bet: CrashBetView }>('crash:bet', { amount, auto });
-    useGame.setState({ balance: res.balance });
+    setBalance(res.balance);
     updateBet(res.bet.roundId, res.bet.id, () => null, res.bet);
     set({ myAuto: auto });
     play('bet', { rate: 0.95 + Math.random() * 0.1 });
@@ -145,7 +145,7 @@ export async function crashCashout() {
   set({ cashing: true });
   try {
     const res = await request<{ balance: number; cashout: number; payout: number }>('crash:cashout');
-    useGame.setState({ balance: res.balance });
+    setBalance(res.balance);
   } catch (e) {
     useGame.getState().pushToast({ kind: 'error', text: (e as Error).message });
   } finally {

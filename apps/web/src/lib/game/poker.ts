@@ -13,8 +13,8 @@ import {
   type PokerView,
 } from '@martinbet/shared';
 import { play } from '@/lib/sound';
-import { getSocket, request } from './socket';
-import { useGame } from './store';
+import { NoAnswerError, getSocket, request } from './socket';
+import { setBalance, useGame } from './store';
 
 interface PokerStore {
   /** Lobby: all rooms (null until loaded). */
@@ -42,8 +42,9 @@ const meId = () => useGame.getState().me?.id;
 export const balanceIn = (currency: PokerCurrency) => (currency === 'czk' ? useGame.getState().balanceCzk : useGame.getState().balance);
 export const useBalanceIn = (currency: PokerCurrency | undefined) => useGame((s) => (currency === 'czk' ? s.balanceCzk : s.balance));
 
-function setBalance(currency: PokerCurrency, balance: number) {
-  useGame.setState(currency === 'czk' ? { balanceCzk: balance } : { balance });
+function setBalanceIn(currency: PokerCurrency, balance: number) {
+  if (currency === 'czk') useGame.setState({ balanceCzk: balance });
+  else setBalance(balance);
 }
 
 const toast = (text: string) => useGame.getState().pushToast({ kind: 'error', text });
@@ -99,7 +100,7 @@ function listen() {
     if (table.tableId !== st.tableId) return;
     pokerSounds(st.table, table);
     const hole = st.hole && st.hole.handId === table.handId ? st.hole : null;
-    set({ table, hole });
+    set({ table, hole, error: null }); // the room works, whatever went wrong while joining it
   });
   s.on('poker:hole', (hole) => {
     const st = get();
@@ -131,6 +132,7 @@ async function refreshRoom() {
     const st = await request<PokerState>('poker:join', { tableId });
     if (get().tableId === tableId) set({ table: st.table, hole: st.hole, chat: st.chat, error: null });
   } catch (e) {
+    if (e instanceof NoAnswerError) return; // the connect handler tries again after a reconnect
     if (get().tableId === tableId) set({ table: null, error: (e as Error).message });
   }
 }
@@ -182,7 +184,7 @@ export async function sit(seat: number, buyIn: number) {
   const t = room();
   const res = await send<{ balance: number }>('poker:sit', { tableId: t.tableId, seat, buyIn });
   if (!res) return false;
-  setBalance(t.config.currency, res.balance);
+  setBalanceIn(t.config.currency, res.balance);
   play('chipstack', { volume: 0.6 });
   return true;
 }
@@ -191,7 +193,7 @@ export async function topUp(amount: number) {
   const t = room();
   const res = await send<{ balance: number }>('poker:topup', { tableId: t.tableId, amount });
   if (!res) return false;
-  setBalance(t.config.currency, res.balance);
+  setBalanceIn(t.config.currency, res.balance);
   play('chipstack', { volume: 0.6 });
   return true;
 }
@@ -205,7 +207,10 @@ export async function sitOut(out: boolean) {
 }
 
 export async function act(action: PokerActionType, to?: number) {
-  const res = await send('poker:act', { tableId: room().tableId, action, to });
+  if (get().busy) return false;
+  const t = room();
+  // The deadline says which decision this is, so a late click cannot count for the next street.
+  const res = await send('poker:act', { tableId: t.tableId, action, to, deadline: t.deadline });
   if (res === undefined) return false;
   play(action === 'fold' ? 'flip' : action === 'check' ? 'click' : 'bet', { rate: 0.95 + Math.random() * 0.1 });
   return true;

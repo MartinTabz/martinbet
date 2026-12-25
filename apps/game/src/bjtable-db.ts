@@ -1,11 +1,31 @@
 /** Database side of the blackjack table (see bjtable.ts). */
 import { bjtCardSequence, cardFromIndex, type BjtHand, type BjtVerify, type Card } from '@martinbet/shared';
-import { sql } from './db';
+import { sql, type Tx } from './db';
 import { seedFor, takeNextSeed } from './chain';
 import { UserError } from './errors';
+import { toId } from './ids';
 import type { BjtStore } from './bjtable';
 
 const ref = (roundId: number) => `bjstul:${roundId}`;
+
+/** Puts money of the round on the player's wallet and notes the new balance. */
+async function credit(tx: Tx, roundId: number, userId: string, amount: number, reason: 'payout' | 'refund', balances: Map<string, number>) {
+  if (amount <= 0) return;
+  const [u] = await tx<{ balance: number }[]>`
+    update public.profiles set balance = balance + ${amount} where id = ${userId} returning balance`;
+  if (!u) return;
+  await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref)
+           values (${userId}, ${amount}, ${u.balance}, ${reason}, ${ref(roundId)})`;
+  balances.set(userId, u.balance);
+}
+
+/** Balances of everyone who bet in the round, for a round that an earlier attempt already closed. */
+async function balancesOf(tx: Tx, roundId: number) {
+  const rows = await tx<{ id: string; balance: number }[]>`
+    select id, balance from public.profiles
+    where id in (select user_id from public.blackjack_bets where round_id = ${roundId})`;
+  return new Map(rows.map((r) => [r.id, r.balance]));
+}
 
 export const bjtStore: BjtStore = {
   async createRound() {
@@ -75,24 +95,32 @@ export const bjtStore: BjtStore = {
   async settle(roundId, serverSeed, drawn, dealer, bets) {
     return sql.begin(async (tx) => {
       const [rd] = await tx<{ status: string }[]>`select status from public.blackjack_rounds where id = ${roundId} for update`;
+      if (rd?.status === 'finished') return balancesOf(tx, roundId);
       if (rd?.status !== 'playing') throw new Error(`blackjack round ${roundId} is ${rd?.status ?? 'missing'}`);
       const balances = new Map<string, number>();
-      for (const b of bets) {
-        const [row] = await tx<{ user_id: string }[]>`
-          update public.blackjack_bets set payout = ${b.payout}, hands = ${JSON.stringify(b.hands)}::text::jsonb
-          where id = ${b.betId} and payout is null returning user_id`;
-        if (!row || b.payout <= 0) continue;
-        const [u] = await tx<{ balance: number }[]>`
-          update public.profiles set balance = balance + ${b.payout} where id = ${row.user_id} returning balance`;
-        if (!u) continue;
-        await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref)
-                 values (${row.user_id}, ${b.payout}, ${u.balance}, 'payout', ${ref(roundId)})`;
-        balances.set(row.user_id, u.balance);
+      const rows = await tx<{ id: number; user_id: string; total_bet: number }[]>`
+        select id, user_id, total_bet from public.blackjack_bets where round_id = ${roundId} and payout is null order by id for update`;
+      for (const row of rows) {
+        const b = bets.find((x) => x.betId === row.id);
+        if (!b) {
+          // Debited, but the answer got lost: the table never knew about this bet, so it goes back.
+          await tx`update public.blackjack_bets set payout = total_bet where id = ${row.id}`;
+          await credit(tx, roundId, row.user_id, row.total_bet, 'refund', balances);
+          continue;
+        }
+        await tx`
+          update public.blackjack_bets set payout = ${b.payout}, hands = ${JSON.stringify(b.hands)}::text::jsonb,
+            total_bet = least(total_bet, ${b.stake}), insurance = least(insurance, ${b.insurance})
+          where id = ${row.id}`;
+        // The same for a double, a split or insurance that was debited but never played.
+        await credit(tx, roundId, row.user_id, row.total_bet - b.stake, 'refund', balances);
+        await credit(tx, roundId, row.user_id, b.payout, 'payout', balances);
       }
-      await tx`update public.blackjack_rounds set status = 'finished', server_seed = ${serverSeed}, cards_drawn = ${drawn},
-               dealer = ${JSON.stringify(dealer)}::text::jsonb, finished_at = now(),
-               total_payout = (select coalesce(sum(payout), 0) from public.blackjack_bets where round_id = ${roundId})
-               where id = ${roundId}`;
+      await tx`update public.blackjack_rounds r set status = 'finished', server_seed = ${serverSeed}, cards_drawn = ${drawn},
+               dealer = ${JSON.stringify(dealer)}::text::jsonb, finished_at = now(), total_bet = b.bet, total_payout = b.payout
+               from (select coalesce(sum(total_bet), 0) as bet, coalesce(sum(payout), 0) as payout
+                     from public.blackjack_bets where round_id = ${roundId}) b
+               where r.id = ${roundId}`;
       return balances;
     });
   },
@@ -101,24 +129,17 @@ export const bjtStore: BjtStore = {
     return sql.begin(async (tx) => {
       const [rd] = await tx<{ status: string; chain_id: number; chain_index: number }[]>`
         select status, chain_id, chain_index from public.blackjack_rounds where id = ${roundId} for update`;
-      if (!rd || rd.status === 'finished' || rd.status === 'cancelled') return new Map();
+      if (!rd || rd.status === 'finished' || rd.status === 'cancelled') return { refunded: rd?.status === 'cancelled', balances: await balancesOf(tx, roundId) };
       const refunds = await tx<{ user_id: string; payout: number }[]>`
         update public.blackjack_bets set payout = total_bet where round_id = ${roundId} and payout is null
         returning user_id, payout`;
       const balances = new Map<string, number>();
-      for (const r of refunds) {
-        const [u] = await tx<{ balance: number }[]>`
-          update public.profiles set balance = balance + ${r.payout} where id = ${r.user_id} returning balance`;
-        if (!u) continue;
-        await tx`insert into public.ledger (user_id, delta, balance_after, reason, ref)
-                 values (${r.user_id}, ${r.payout}, ${u.balance}, 'refund', ${ref(roundId)})`;
-        balances.set(r.user_id, u.balance);
-      }
-      const seed = await seedFor(rd.chain_id, rd.chain_index);
+      for (const r of refunds) await credit(tx, roundId, r.user_id, r.payout, 'refund', balances);
+      const seed = await seedFor(tx, rd.chain_id, rd.chain_index);
       await tx`update public.blackjack_rounds set status = 'cancelled', server_seed = ${seed}, finished_at = now(),
                total_payout = (select coalesce(sum(payout), 0) from public.blackjack_bets where round_id = ${roundId})
                where id = ${roundId}`;
-      return balances;
+      return { refunded: true, balances };
     });
   },
 
@@ -135,12 +156,12 @@ export async function verify(id: unknown): Promise<BjtVerify> {
   const [r] = await sql<{ id: number; server_seed: string; server_seed_hash: string; drand_round: number; drand_randomness: string; chain_id: number; chain_index: number; cards_drawn: number; dealer: Card[] | string; last_bet_at: Date; finished_at: Date }[]>`
     select r.id, r.server_seed, r.server_seed_hash, r.drand_round, r.drand_randomness, r.chain_id, r.chain_index, r.cards_drawn, r.dealer, r.finished_at,
       (select max(b.created_at) from public.blackjack_bets b where b.round_id = r.id) as last_bet_at
-    from public.blackjack_rounds r where r.id = ${Number(id) || 0} and r.status = 'finished'`;
+    from public.blackjack_rounds r where r.id = ${toId(id)} and r.status = 'finished'`;
   if (!r) throw new UserError('Kolo neexistuje nebo ještě neskončilo.');
   const bets = await sql<{ seat: number; user: string; bet: number; total_bet: number; insurance: number; payout: number; hands: BjtHand[] | string }[]>`
     select b.seat, p.username as user, b.bet, b.total_bet, b.insurance, coalesce(b.payout, 0) as payout, b.hands
     from public.blackjack_bets b join public.profiles p on p.id = b.user_id
-    where b.round_id = ${r.id} order by b.seat`;
+    where b.round_id = ${r.id} and b.hands is not null order by b.seat`;
   return {
     id: r.id,
     serverSeed: r.server_seed,

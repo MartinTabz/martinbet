@@ -11,7 +11,8 @@
  * moves money between the wallet and `poker_seats` in one statement each. `poker_seats.stack` holds the
  * stack at the start of the running hand; the end of a hand writes all stacks in one transaction. A hand
  * that cannot be finished (drand down, database error, restart) is cancelled: every stack stays as it was
- * before the hand.
+ * before the hand. When a write fails, it may have gone through anyway (only the answer got lost), so the
+ * seats are read from the database again before anything else changes at the table (see `sync`).
  *
  * The engine never touches the database itself (see `PokerStore`), so it can be simulated in tests.
  */
@@ -46,6 +47,7 @@ import {
   type PublicUser,
 } from '@martinbet/shared';
 import { UserError } from './errors';
+import { retry, sleep } from './retry';
 
 export interface PokerHandPlayer {
   seat: number;
@@ -66,13 +68,17 @@ export interface PokerSeatRow {
 
 /** Everything a table needs from the database. */
 export interface PokerStore {
-  /** Takes the next seed of the poker chain and stores the new hand. */
+  /** Takes the next seed of the table's own chain and stores the new hand. */
   createHand(tableId: number, h: { button: number; smallBlind: number; bigBlind: number; drandRound: number; players: { seat: number; userId: string; user: string; stack: number }[] }): Promise<{ id: number; seed: string; seedHash: string }>;
   startHand(handId: number, drandRandomness: string): Promise<void>;
-  /** Writes the new stacks (start stack + delta) and the finished hand in one transaction. */
+  /** Writes the new stacks (start stack + delta) and the finished hand in one transaction. Safe to repeat. */
   finishHand(tableId: number, handId: number, serverSeed: string, board: Card[], pot: number, players: PokerHandPlayer[]): Promise<void>;
-  /** Marks the hand cancelled (stacks were never changed). */
-  cancelHand(handId: number): Promise<void>;
+  /** Marks the hand cancelled (stacks were never changed). False when it was finished after all. */
+  cancelHand(handId: number): Promise<boolean>;
+  /** Who sits at the table and with how many chips. Waits for writes of `writers` that may still be on the way to the disk. */
+  seats(tableId: number, writers: string[]): Promise<PokerSeatRow[]>;
+  /** The player's wallet in the room's currency. */
+  balance(userId: string, config: PokerConfig): Promise<number | null>;
   /** Buy-in: wallet → new seat. Returns the new wallet balance. */
   sit(tableId: number, seat: number, userId: string, amount: number, config: PokerConfig): Promise<number>;
   /** Wallet → existing seat (up to the maximum buy-in). Returns the new wallet balance. */
@@ -130,7 +136,6 @@ interface Hand {
   serverSeed: string | null;
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
 const DRAND_MARGIN_MS = 1000;
 const ACTIONS: PokerActionType[] = ['fold', 'check', 'call', 'raise', 'allin'];
 
@@ -142,6 +147,15 @@ export class PokerTable {
   private queue: Promise<unknown> = Promise.resolve();
   private kicker: (() => void) | null = null;
   private looping = false;
+  private sweeping: Promise<void> | null = null;
+  /** A write failed, so the seats in memory may differ from the database. */
+  private stale = false;
+  /** Whose write of chips or a seat failed since the seats were read. */
+  private writers = new Set<string>();
+  /** Players whose wallet changed in a way they were not told yet. */
+  private untold = new Set<string>();
+  /** A hand that failed and still has to be cancelled. */
+  private broken: number | null = null;
   closing = false;
   /** userId → sockets that have the room open */
   private presence = new Map<string, Set<string>>();
@@ -277,13 +291,94 @@ export class PokerTable {
     return this.seats.find((s) => s.user?.id === userId);
   }
 
+  /** Dealt into the current hand; stays true while its result is shown. */
+  private dealtIn(s: Seat) {
+    return !!s.user && this.hand?.users.get(s.index)?.id === s.user.id;
+  }
+
+  /** The seat's chips are in play. */
   private inHand(s: Seat) {
-    const h = this.hand;
-    return !!h && !h.result && h.users.get(s.index)?.id === s.user?.id && h.pk.players.some((p) => p.seat === s.index);
+    return this.dealtIn(s) && !this.hand!.result;
   }
 
   private ready(s: Seat) {
     return !!s.user && s.stack > 0 && !s.sittingOut && !s.leaving && this.presence.has(s.user.id);
+  }
+
+  private clear(s: Seat) {
+    Object.assign(s, { user: null, stack: 0, sittingOut: false, leaving: false, idleSince: null, last: null });
+  }
+
+  // --- database --------------------------------------------------------------------
+
+  /** Moves chips or a seat of `userId`. After a failure the seats are read again, because the write may have gone through. */
+  private async write<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      this.stale = true;
+      this.writers.add(userId);
+      await this.sync().catch((err) => console.error('[poker] cannot read the seats', this.id, err));
+      throw e;
+    }
+  }
+
+  /**
+   * After a failed write: cancels the hand it broke and takes the seats over from the database (inside
+   * `run`). Throws while the database does not answer; until it does, no chips may move at this table.
+   */
+  private async sync() {
+    if (this.stale) await this.reread();
+    // Whoever's chips turned out different gets his balance; when it cannot be read now, the next sweep repeats it.
+    for (const userId of this.untold) {
+      try {
+        const balance = await this.store.balance(userId, this.config);
+        this.untold.delete(userId);
+        if (balance !== null) this.events.balance(userId, this.config.currency, balance);
+      } catch (e) {
+        console.error('[poker] cannot read the balance', this.id, userId, e);
+        break;
+      }
+    }
+  }
+
+  private async reread() {
+    if (this.broken !== null) {
+      if (await this.store.cancelHand(this.broken)) this.events.notice('Hru u pokerového stolu se nepovedlo dokončit, žetony zůstaly jako před ní.');
+      else this.lastHandId = this.broken;
+      this.broken = null;
+    }
+    const rows = await this.store.seats(this.id, [...this.writers]);
+    this.stale = false;
+    this.writers.clear();
+    let changed = false;
+    const differs = (userId: string) => {
+      changed = true;
+      this.untold.add(userId);
+    };
+    for (const s of this.seats) {
+      const row = rows.find((r) => r.seat === s.index);
+      if (row?.user.id !== s.user?.id) {
+        if (s.user) differs(s.user.id);
+        this.clear(s);
+        if (row) s.user = row.user;
+      }
+      if (row && row.stack !== s.stack) {
+        s.stack = row.stack;
+        differs(row.user.id);
+      }
+    }
+    if (!changed) return;
+    this.emit();
+    this.kick();
+  }
+
+  /** After a buy-in whose write failed with `e`: when the seats, read again by `write`, show the chips, only the answer got lost. */
+  private async arrived(s: Seat, userId: string, stack: number, e: unknown): Promise<{ balance: number }> {
+    const here = !this.stale && s.user?.id === userId && s.stack === stack;
+    const balance = here ? await this.store.balance(userId, this.config).catch(() => null) : null;
+    if (balance === null) throw e;
+    return { balance };
   }
 
   // --- presence --------------------------------------------------------------------
@@ -310,46 +405,60 @@ export class PokerTable {
   sit(user: PublicUser, seat: unknown, buyIn: number): Promise<{ balance: number }> {
     return this.run(async () => {
       if (this.closing) throw new UserError('Místnost se zavírá.');
+      await this.sync();
       const s = Number.isInteger(seat) ? this.seats[seat as number] : undefined;
       if (!s) throw new UserError('Takové místo u stolu není.');
       if (this.seatOf(user.id)) throw new UserError('U tohoto stolu už sedíš.');
       if (s.user) throw new UserError('Tohle místo je obsazené.');
       if (!Number.isSafeInteger(buyIn) || buyIn < this.config.minBuyIn || buyIn > this.config.maxBuyIn) throw new UserError('Buy-in je mimo povolený rozsah.');
-      const balance = await this.store.sit(this.id, s.index, user.id, buyIn, this.config);
-      Object.assign(s, { user, stack: buyIn, sittingOut: false, leaving: false, idleSince: null, last: null });
-      this.emit();
-      this.kick();
-      return { balance };
+      try {
+        const balance = await this.write(user.id, () => this.store.sit(this.id, s.index, user.id, buyIn, this.config));
+        Object.assign(s, { user, stack: buyIn, sittingOut: false, leaving: false, idleSince: null, last: null });
+        this.emit();
+        this.kick();
+        return { balance };
+      } catch (e) {
+        return this.arrived(s, user.id, buyIn, e);
+      }
     });
   }
 
   topUp(userId: string, amount: number): Promise<{ balance: number }> {
     return this.run(async () => {
+      await this.sync();
       const s = this.seatOf(userId);
       if (!s) throw new UserError('U stolu nesedíš.');
       if (this.inHand(s)) throw new UserError('Dokoupit můžeš až po skončení hry.');
       if (!Number.isSafeInteger(amount) || amount <= 0) throw new UserError('Neplatná částka.');
       if (s.stack + amount > this.config.maxBuyIn) throw new UserError('Víc než maximální buy-in mít u stolu nemůžeš.');
-      const balance = await this.store.topUp(this.id, s.index, userId, amount, this.config);
-      s.stack += amount;
-      this.emit();
-      this.kick();
-      return { balance };
+      const before = s.stack;
+      try {
+        const balance = await this.write(userId, () => this.store.topUp(this.id, s.index, userId, amount, this.config));
+        s.stack += amount;
+        this.emit();
+        this.kick();
+        return { balance };
+      } catch (e) {
+        return this.arrived(s, userId, before + amount, e);
+      }
     });
   }
 
   stand(userId: string): Promise<null> {
     return this.run(async () => {
-      const s = this.seatOf(userId);
-      if (!s) throw new UserError('U stolu nesedíš.');
-      if (this.inHand(s)) {
+      const seated = this.seatOf(userId);
+      if (seated && this.inHand(seated)) {
         // Folds when it's the player's turn; the chips go back after the hand.
-        s.leaving = true;
-        if (this.hand!.pk.toAct === s.index && this.hand!.deadline !== null) this.apply(s.index, { type: 'fold' }, 'fold');
+        seated.leaving = true;
+        if (this.hand!.pk.toAct === seated.index && this.hand!.deadline !== null) this.apply(seated.index, { type: 'fold' }, 'fold');
         this.emit();
         return null;
       }
-      await this.cashOut(s);
+      await this.sync();
+      const s = this.seatOf(userId);
+      if (s) await this.cashOut(s);
+      // (Seated before, but not after `sync`: an earlier attempt to stand up did go through.)
+      else if (!seated) throw new UserError('U stolu nesedíš.');
       this.emit();
       return null;
     });
@@ -369,35 +478,43 @@ export class PokerTable {
   /** Seat → wallet (inside `run`). */
   private async cashOut(s: Seat) {
     const user = s.user!;
-    const res = await this.store.stand(this.id, user.id, this.config);
-    Object.assign(s, { user: null, stack: 0, sittingOut: false, leaving: false, idleSince: null, last: null });
-    this.events.balance(user.id, this.config.currency, res.balance);
+    try {
+      const { balance } = await this.write(user.id, () => this.store.stand(this.id, user.id, this.config));
+      this.clear(s);
+      this.events.balance(user.id, this.config.currency, balance);
+    } catch (e) {
+      // The seat is gone from the database, so the chips are in the wallet already.
+      if (s.user?.id === user.id) throw e;
+    }
   }
 
-  /** Stands up players who could not play for too long; finishes closing. Called every few seconds. */
-  sweep() {
-    return this.run(async () => {
-      const now = Date.now();
-      let changed = false;
-      for (const s of this.seats) {
-        if (!s.user || this.inHand(s)) continue;
-        if (this.ready(s)) {
-          s.idleSince = null;
-          continue;
-        }
-        s.idleSince ??= now;
-        if (this.closing || now - s.idleSince >= POKER_TIMING.standUpMs) {
-          await this.cashOut(s).catch((e) => console.error('[poker] stand up', this.id, e));
-          changed = true;
-        }
-      }
-      if (this.closing && !this.hand) {
-        for (const s of this.seats) if (s.user) await this.cashOut(s).catch((e) => console.error('[poker] close', this.id, e));
-        changed = true;
-      }
-      if (changed) this.emit();
-      if (this.closing && !this.hand && this.empty()) this.events.closed(this.id);
-    });
+  /**
+   * Stands up players who are leaving or could not play for too long; finishes closing. Called every few
+   * seconds, so it is also what repeats a cash-out that failed. Never rejects.
+   */
+  sweep(): Promise<void> {
+    this.sweeping ??= this.run(() => this.sweepSeats())
+      .catch((e) => console.error('[poker] sweep', this.id, e))
+      .finally(() => (this.sweeping = null));
+    return this.sweeping;
+  }
+
+  private async sweepSeats() {
+    // A hand needs no database until it ends, and it syncs then. Waiting for an outage here would hold up its players.
+    if (this.hand && !this.hand.result && (this.stale || this.untold.size > 0)) return;
+    await this.sync();
+    const now = Date.now();
+    let changed = false;
+    for (const s of this.seats) {
+      if (!s.user || this.dealtIn(s)) continue;
+      s.idleSince = this.ready(s) ? null : (s.idleSince ?? now);
+      const idle = s.idleSince !== null && now - s.idleSince >= POKER_TIMING.standUpMs;
+      if (!this.closing && !s.leaving && !idle) continue;
+      await this.cashOut(s).catch((e) => console.error('[poker] stand up', this.id, e));
+      changed = true;
+    }
+    if (changed) this.emit();
+    if (this.closing && !this.hand && this.empty()) this.events.closed(this.id);
   }
 
   close() {
@@ -409,13 +526,16 @@ export class PokerTable {
 
   // --- decisions -------------------------------------------------------------------
 
-  act(userId: string, raw: unknown, to: unknown): Promise<null> {
+  /** `deadline` is the one the player saw; it tells apart a late click from a decision about the current turn. */
+  act(userId: string, raw: unknown, to: unknown, deadline?: unknown): Promise<null> {
     return this.run(() => {
       const h = this.hand;
       const type = raw as PokerActionType;
       if (!ACTIONS.includes(type)) throw new UserError('Neznámá akce.');
       const s = this.seatOf(userId);
       if (!h || !s || h.deadline === null || h.pk.toAct !== s.index || !this.inHand(s)) throw new UserError('Teď nejsi na tahu.');
+      // (Tabs opened before the update do not send it.)
+      if (deadline !== undefined && deadline !== h.deadline) throw new UserError('Teď nejsi na tahu.');
       const r = this.apply(s.index, { type, to: to === undefined || to === null ? undefined : Number(to) });
       if ('error' in r) throw new UserError(r.error);
       this.emit();
@@ -486,6 +606,7 @@ export class PokerTable {
     try {
       // --- open: button, blinds, seed ---
       h = await this.run(async () => {
+        await this.sync();
         const ready = this.seats.filter((s) => this.ready(s));
         if (ready.length < 2) return null;
         const order = ready.map((s) => s.index);
@@ -596,7 +717,7 @@ export class PokerTable {
         const after = players.reduce((s, p) => s + p.endStack, 0);
         if (before !== after) throw new Error(`hand ${hand.id}: chips ${before} → ${after}`);
         const pot = res.pots.reduce((s, p) => s + p.amount, 0);
-        await this.store.finishHand(this.id, hand.id, hand.seed, board, pot, players);
+        await retry(() => this.store.finishHand(this.id, hand.id, hand.seed, board, pot, players));
         for (const p of players) this.seats[p.seat]!.stack = p.endStack;
         hand.result = res;
         hand.phase = 'showdown';
@@ -612,13 +733,16 @@ export class PokerTable {
     } catch (e) {
       console.error('[poker] hand failed', this.id, h?.id, e);
       if (h) {
-        const id = h.id;
-        await this.store.cancelHand(id).catch((err) => console.error('[poker] cannot cancel hand', id, err));
-        this.events.notice('Hru u pokerového stolu se nepovedlo dokončit, žetony zůstaly jako před ní.');
+        this.broken = h.id;
+        this.stale = true;
       }
     } finally {
       await this.run(async () => {
         this.hand = null;
+        await this.sync().catch((e) => {
+          console.error('[poker] cannot cancel hand', this.id, this.broken, e);
+          if (h) this.events.notice('Hru u pokerového stolu se nepovedlo dokončit. Správný stav žetonů ukážeme, jakmile to půjde.');
+        });
         for (const s of this.seats) {
           if (s.last?.move !== 'timeout') s.last = null;
           if (s.user && s.leaving) await this.cashOut(s).catch((e) => console.error('[poker] leave', this.id, e));
@@ -637,8 +761,10 @@ export class PokerTable {
       await this.step(() => this.apply(seat, { type: 'fold' }, 'fold'));
       return;
     }
-    const deadline = Date.now() + this.config.decisionMs;
+    let deadline = 0;
     await this.step(() => {
+      // Counted from now: the step may have waited for somebody who was sitting down.
+      deadline = Date.now() + this.config.decisionMs;
       h.deadline = deadline;
       h.timerMs = this.config.decisionMs;
     });
@@ -672,13 +798,13 @@ export class PokerRooms {
   }
 
   get(id: unknown): PokerTable {
-    const t = this.tables.get(Number(id));
+    const t = this.find(id);
     if (!t) throw new UserError('Taková místnost neexistuje.');
     return t;
   }
 
   find(id: unknown) {
-    return this.tables.get(Number(id));
+    return typeof id === 'number' ? this.tables.get(id) : undefined;
   }
 
   all() {

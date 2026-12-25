@@ -25,7 +25,10 @@ export function Profile() {
   const balanceCzk = useGame((s) => s.balanceCzk);
   const status = useGame((s) => s.status);
   const [stats, setStats] = useState<MyStats | null>(null);
-  const [items, setItems] = useState<LedgerItem[]>([]);
+  const pushToast = useGame((s) => s.pushToast);
+  /** null until the first page has loaded. */
+  const [items, setItems] = useState<LedgerItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(true);
   const [loading, setLoading] = useState(false);
 
@@ -33,12 +36,17 @@ export function Profile() {
     setLoading(true);
     try {
       const page = await request<LedgerItem[]>('ledger', { before });
-      setItems((prev) => (before ? [...prev, ...page] : page));
+      setItems((prev) => (before ? [...(prev ?? []), ...page] : page));
       setMore(page.length === 50);
+      setError(null);
+    } catch (e) {
+      // The first page is loaded again with every change of the balance: a toast each time would be too much.
+      if (before) pushToast({ kind: 'error', text: (e as Error).message });
+      else setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [pushToast]);
 
   useEffect(() => {
     if (status !== 'online') return;
@@ -73,9 +81,18 @@ export function Profile() {
 
       <div className="card overflow-hidden">
         <h2 className="border-b border-line px-5 py-4 text-lg font-bold">Pohyby na účtu</h2>
-        {items.length === 0 && !loading && <p className="px-5 py-10 text-center text-sm text-dim">Zatím nic. Začni vkladem.</p>}
+        {items?.length === 0 && <p className="px-5 py-10 text-center text-sm text-dim">Zatím nic. Začni vkladem.</p>}
+        {!items && !error && <p className="px-5 py-10 text-center text-sm text-dim">Načítám…</p>}
+        {error && (
+          <div className={clsx('px-5 text-center text-sm', items ? 'border-b border-line py-3' : 'py-10')}>
+            <p className="font-semibold text-red-hi">Pohyby se nepodařilo načíst. {error}</p>
+            <button onClick={() => void load()} disabled={loading || status !== 'online'} className="btn-ghost mt-3 rounded-lg px-4 py-2 text-sm">
+              {loading ? 'Načítám…' : 'Zkusit znovu'}
+            </button>
+          </div>
+        )}
         <ul className="divide-y divide-line">
-          {items.map((it) => {
+          {items?.map((it) => {
             const round = it.ref?.startsWith('roulette:') ? it.ref.slice(9) : null;
             const minesGame = it.ref?.startsWith('mines:') ? it.ref.slice(6) : null;
             const bjGame = it.ref?.startsWith('blackjack:') ? it.ref.slice(10) : null;
@@ -146,9 +163,9 @@ export function Profile() {
             );
           })}
         </ul>
-        {more && items.length > 0 && (
+        {more && items && items.length > 0 && (
           <div className="border-t border-line p-3 text-center">
-            <button onClick={() => load(items.at(-1)?.id)} disabled={loading} className="btn-ghost rounded-lg px-4 py-2 text-sm">
+            <button onClick={() => void load(items.at(-1)?.id)} disabled={loading} className="btn-ghost rounded-lg px-4 py-2 text-sm">
               {loading ? 'Načítám…' : 'Načíst starší'}
             </button>
           </div>

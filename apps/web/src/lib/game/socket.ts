@@ -3,22 +3,41 @@
 import { io, type Socket } from 'socket.io-client';
 import { martins, type Ack, type ClientToServer, type ServerToClient } from '@martinbet/shared';
 import { createClient } from '@/lib/supabase/client';
-import { useGame } from './store';
+import { saysNothing } from '@/lib/supabase/errors';
+import { setBalance, useGame } from './store';
 import { play } from '@/lib/sound';
 
 export type GameSocket = Socket<ServerToClient, ClientToServer>;
 
 let socket: GameSocket | null = null;
 
+/** The request got no answer. Unlike a refusal it says nothing about the outcome; after the reconnect everything is loaded again. */
+export class NoAnswerError extends Error {}
+
+const OFFLINE = 'Nejsi připojený k serveru. Zkus to za chvilku.';
+
 /** Emits an event with an ack and resolves with its data, or throws its error text. */
 export function request<T>(event: keyof ClientToServer, ...args: unknown[]): Promise<T> {
-  const s = getSocket() as unknown as { timeout(ms: number): { emit(ev: string, ...a: unknown[]): void } };
+  const s = getSocket();
+  // socket.io would keep it and send it after the reconnect, maybe into a different situation.
+  if (!s.connected) return Promise.reject(new NoAnswerError(OFFLINE));
+  const untyped = s as unknown as { timeout(ms: number): { emit(ev: string, ...a: unknown[]): void } };
   return new Promise((resolve, reject) => {
-    s.timeout(10_000).emit(event, ...args, (err: Error | null, res: Ack<T>) => {
-      if (err) reject(new Error('Server neodpovídá.'));
-      else if (res.ok) resolve(res.data);
+    untyped.timeout(10_000).emit(event, ...args, (err: Error | null, res: Ack<T>) => {
+      if (err) {
+        // Late answers are thrown away, so what we show can be wrong now. A new connection brings the real state
+        // (and rejects everything else that is waiting, so this happens once).
+        if (s.connected) s.disconnect().connect();
+        reject(new NoAnswerError('Server neodpověděl. Poslední akce ale mohla projít – stav se hned obnoví.'));
+      } else if (res.ok) resolve(res.data);
       else reject(new Error(res.error));
     });
+    // After a sleep the connection is dead although it still says `connected`: socket.io finds out only now and
+    // keeps the event for the next connection.
+    if (s.sendBuffer.length > 0) {
+      s.sendBuffer = [];
+      reject(new NoAnswerError(OFFLINE));
+    }
   });
 }
 
@@ -44,37 +63,73 @@ export function getSocket(): GameSocket {
     transports: ['websocket'],
     autoConnect: false,
     auth: (cb) => {
-      supabase.auth.getSession().then(({ data }) => cb({ token: data.session?.access_token }));
+      // The connection may be replaced while the login is being renewed. The new one asks again, and two answers
+      // on it would open two sockets, so every event would come twice.
+      const engine = s.io.engine;
+      const answer = (data: { token?: string }) => {
+        if (s.io.engine === engine) cb(data);
+      };
+      supabase.auth.getSession().then(
+        ({ data }) => answer({ token: data.session?.access_token }),
+        () => answer({}),
+      );
     },
   });
 
+  /** False also when the login could not be renewed just now. */
+  const loggedOut = async () => {
+    try {
+      const { error } = await supabase.auth.refreshSession();
+      return !!error && !saysNothing(error);
+    } catch {
+      return false;
+    }
+  };
+
+  // socket.io reconnects by itself only after a lost connection, not when the server refused or closed it.
+  let attempts = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  const reconnect = () => {
+    clearTimeout(retryTimer);
+    const wait = Math.min(15_000, 500 * 2 ** attempts++);
+    retryTimer = setTimeout(() => {
+      // (Moving to another page may have connected it meanwhile. A second `connect` would double every event.)
+      if (!s.active) s.connect();
+    }, wait * (0.5 + Math.random()));
+  };
+
   s.on('connect', () => {
+    attempts = 0;
     set({ status: 'online' });
     void syncTime(s);
   });
-  s.on('disconnect', () => set({ status: 'offline' }));
+  s.on('disconnect', (reason) => {
+    set({ status: 'offline' });
+    // A restart of the server, or an admin blocked the player: then the next handshake sends him to /cekarna.
+    if (reason === 'io server disconnect') reconnect();
+  });
   s.on('connect_error', async (err) => {
     set({ status: 'offline' });
     if (err.message === 'pending' || err.message === 'banned') {
       window.location.href = '/cekarna';
-    } else if (err.message === 'unauthorized') {
-      const { error } = await supabase.auth.refreshSession();
-      if (error) window.location.href = '/login';
-      else setTimeout(() => s.connect(), 500);
+    } else if (err.message === 'unauthorized' && (await loggedOut())) {
+      window.location.href = '/login';
+    } else if (!s.active) {
+      reconnect();
     }
   });
 
-  s.on('state', (st) =>
+  s.on('state', (st) => {
+    setBalance(st.me.balance);
     set({
       me: st.me,
-      balance: st.me.balance,
       balanceCzk: st.me.balanceCzk ?? 0,
       round: st.round,
       history: st.history,
       online: st.online,
       chat: st.chat ?? [],
-    }),
-  );
+    });
+  });
   s.on('chat:message', (m) => {
     set((st) => (st.chat.some((x) => x.id === m.id) ? {} : { chat: [...st.chat, m].slice(-100) }));
     if (m.user.id !== get().me?.id) play('chat');
@@ -118,7 +173,7 @@ export function getSocket(): GameSocket {
       play(round.color === 'green' ? 'bigwin' : 'win');
     }
   });
-  s.on('balance', (balance) => set({ balance }));
+  s.on('balance', setBalance);
   s.on('balanceCzk', (balanceCzk) => set({ balanceCzk }));
   s.on('online', (online) => set({ online }));
   s.on('notice', (text) => get().pushToast({ kind: 'info', text }));

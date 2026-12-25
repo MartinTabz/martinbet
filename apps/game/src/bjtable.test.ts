@@ -14,6 +14,22 @@ class FakeStore implements BjtStore {
   bets = new Map<number, { roundId: number; userId: string; seat: number; bet: number; total: number; insurance: number; payout: number | null; hands?: BjtHand[] }>();
   private ids = { round: 0, bet: 0 };
   failSettle = false;
+  failAbandon = false;
+  /** Statements that go through although the caller gets an error: the connection dropped before the answer. */
+  lose = new Set<'bet' | 'extra' | 'settle' | 'abandon'>();
+  settles = 0;
+
+  private answer<T>(op: 'bet' | 'extra' | 'settle' | 'abandon', v: T): T {
+    if (this.lose.delete(op)) throw new Error('CONNECTION_CLOSED');
+    return v;
+  }
+  private give(u: string, amount: number, balances: Map<string, number>) {
+    this.balances.set(u, this.balance(u) + amount);
+    balances.set(u, this.balance(u));
+  }
+  private balancesOf(roundId: number) {
+    return new Map([...this.bets.values()].filter((b) => b.roundId === roundId).map((b) => [b.userId, this.balance(b.userId)]));
+  }
 
   balance(u: string) {
     return this.balances.get(u) ?? START;
@@ -29,52 +45,58 @@ class FakeStore implements BjtStore {
     return { id, seed: `seed${id}`, seedHash: `hash${id}` };
   }
   async bet(roundId: number, userId: string, seat: number, amount: number) {
-    if ([...this.bets.values()].some((b) => b.roundId === roundId && b.seat === seat)) throw new UserError('dup');
+    if ([...this.bets.values()].some((b) => b.roundId === roundId && b.seat === seat)) throw new UserError('Na tomhle místě už sázka je.');
     const balance = this.take(userId, amount, 'Nemáš dost Martinů.');
     const betId = ++this.ids.bet;
     this.bets.set(betId, { roundId, userId, seat, bet: amount, total: amount, insurance: 0, payout: null });
-    return { betId, balance };
+    return this.answer('bet', { betId, balance });
   }
   async extra(_roundId: number, betId: number, userId: string, amount: number, insurance: boolean) {
     const balance = this.take(userId, amount, 'Na tohle nemáš dost Martinů.');
     const b = this.bets.get(betId)!;
     b.total += amount;
     if (insurance) b.insurance += amount;
-    return balance;
+    return this.answer('extra', balance);
   }
   async lock() {}
   async start(roundId: number) {
     this.rounds.get(roundId)!.status = 'playing';
   }
+  /** The same rules as in bjtable-db.ts. */
   async settle(roundId: number, _seed: string, drawn: number, dealer: Card[], bets: BjtSettleBet[]) {
+    this.settles++;
     if (this.failSettle) throw new Error('db down');
     const rd = this.rounds.get(roundId)!;
+    if (rd.status === 'finished') return this.balancesOf(roundId);
     if (rd.status !== 'playing') throw new Error('not playing');
     const balances = new Map<string, number>();
-    for (const s of bets) {
-      const b = this.bets.get(s.betId)!;
-      b.payout = s.payout;
-      b.hands = structuredClone(s.hands);
-      if (s.payout > 0) {
-        this.balances.set(s.userId, this.balance(s.userId) + s.payout);
-        balances.set(s.userId, this.balance(s.userId));
+    for (const [id, b] of this.bets) {
+      if (b.roundId !== roundId || b.payout !== null) continue;
+      const s = bets.find((x) => x.betId === id);
+      if (!s) {
+        b.payout = b.total;
+        this.give(b.userId, b.total, balances);
+        continue;
       }
+      if (b.total > s.stake) this.give(b.userId, b.total - s.stake, balances);
+      Object.assign(b, { payout: s.payout, hands: structuredClone(s.hands), total: Math.min(b.total, s.stake), insurance: Math.min(b.insurance, s.insurance) });
+      if (s.payout > 0) this.give(b.userId, s.payout, balances);
     }
     Object.assign(rd, { status: 'finished', drawn, dealer });
-    return balances;
+    return this.answer('settle', balances);
   }
   async abandon(roundId: number) {
+    if (this.failAbandon) throw new Error('db down');
     const rd = this.rounds.get(roundId)!;
     const balances = new Map<string, number>();
-    if (rd.status === 'finished' || rd.status === 'cancelled') return balances;
+    if (rd.status === 'finished' || rd.status === 'cancelled') return { refunded: rd.status === 'cancelled', balances: this.balancesOf(roundId) };
     for (const b of this.bets.values()) {
       if (b.roundId !== roundId || b.payout !== null) continue;
       b.payout = b.total;
-      this.balances.set(b.userId, this.balance(b.userId) + b.total);
-      balances.set(b.userId, this.balance(b.userId));
+      this.give(b.userId, b.total, balances);
     }
     rd.status = 'cancelled';
-    return balances;
+    return this.answer('abandon', { refunded: true, balances });
   }
   async openRounds() {
     return [...this.rounds].filter(([, r]) => r.status === 'betting' || r.status === 'playing').map(([id]) => id);
@@ -123,7 +145,7 @@ function setup(ranks: number[] = [], drand: (r: number) => Promise<string> = asy
     const deck = deckOf(ranks).map(cardFromIndex);
     for (const [id, rd] of store.rounds) {
       if (rd.status !== 'finished') continue;
-      const seats = [...store.bets.values()].filter((b) => b.roundId === id).sort((a, b) => a.seat - b.seat);
+      const seats = [...store.bets.values()].filter((b) => b.roundId === id && b.hands).sort((a, b) => a.seat - b.seat);
       const dealt = bjtDealtCards(seats.map((b) => ({ hands: b.hands ?? [] })), rd.dealer!);
       expect(dealt, `round ${id}`).not.toBeNull();
       expect(dealt!.length, `round ${id}: cards drawn`).toBe(rd.drawn);
@@ -363,5 +385,132 @@ describe('blackjack table', () => {
     await table.recover();
     expect(store.balance('a')).toBe(START);
     expect(store.rounds.get(1)!.status).toBe('cancelled');
+  });
+
+  it('keeps trying to refund a round while the database is away, and tells the players', async () => {
+    const { store, table, until, notices, balances, total } = setup([10, 7, 9, 10]);
+    await table.sit(A, 0);
+    await table.bet(A, 0, 5000);
+    await until((x) => x.turn?.seat === 0 && x.deadline !== null);
+    store.failSettle = store.failAbandon = true;
+    await table.action('a', 0, 'stand');
+    await until((x) => x.phase === 'idle');
+    expect(store.balance('a')).toBe(START - 5000);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('vrátíme');
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(notices).toHaveLength(1); // said once, not with every attempt
+    store.failSettle = store.failAbandon = false;
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(store.balance('a')).toBe(START);
+    expect(balances.at(-1)).toEqual(['a', START]);
+    expect(notices).toHaveLength(2);
+    expect(notices[1]).toContain('vráceny');
+    expect(total()).toBe(3 * START);
+  });
+
+  it('returns a bet whose answer got lost when the round is paid out', async () => {
+    const { store, table, v, until, balances, total } = setup([10, 6, 10, 10, 10]);
+    await table.sit(A, 0);
+    await table.sit(B, 1);
+    await table.bet(A, 0, 1000);
+    store.lose.add('bet');
+    await expect(table.bet(B, 1, 5000)).rejects.toThrow('CONNECTION_CLOSED');
+    expect(v().seats[1]!.bet).toBe(0);
+    expect(store.balance('b')).toBe(START - 5000);
+    await until((x) => x.turn?.seat === 0 && x.deadline !== null);
+    await table.action('a', 0, 'stand');
+    await until((x) => x.phase === 'settled');
+    expect(store.balance('b')).toBe(START);
+    expect(balances).toContainEqual(['b', START]);
+    expect(total()).toBe(3 * START);
+  });
+
+  it('a first bet whose answer got lost is returned right away', async () => {
+    const { store, table, v, balances } = setup();
+    await table.sit(A, 0);
+    store.lose.add('bet');
+    await expect(table.bet(A, 0, 1000)).rejects.toThrow('CONNECTION_CLOSED');
+    expect(v().phase).toBe('idle');
+    expect(store.balance('a')).toBe(START);
+    expect(balances).toEqual([['a', START]]);
+  });
+
+  it('a double whose answer got lost is charged once, however often the player tries', async () => {
+    // seat0 5, dealer 6 | seat0 6, hole 10 | double: 10 → 21, dealer 16 draws 10 → bust
+    const { store, table, until, total } = setup([5, 6, 6, 10, 10, 10]);
+    await table.sit(A, 0);
+    await table.bet(A, 0, 1000);
+    await until((x) => x.turn?.seat === 0 && x.deadline !== null);
+    store.lose.add('extra');
+    await expect(table.action('a', 0, 'double')).rejects.toThrow('CONNECTION_CLOSED');
+    await table.action('a', 0, 'double');
+    expect(store.balance('a')).toBe(START - 3000);
+    await until((x) => x.phase === 'settled');
+    expect(store.balance('a')).toBe(START + 2000);
+    expect(store.bets.get(1)!.total).toBe(2000);
+    expect(total()).toBe(3 * START);
+  });
+
+  it('a payout whose answer got lost still ends the round normally', async () => {
+    const { store, table, until, notices, balances } = setup([10, 6, 10, 10, 10]);
+    await table.sit(A, 0);
+    await table.bet(A, 0, 1000);
+    await until((x) => x.turn?.seat === 0 && x.deadline !== null);
+    store.lose.add('settle');
+    await table.action('a', 0, 'stand');
+    const end = await until((x) => x.phase === 'settled');
+    expect(store.settles).toBe(2);
+    expect(end.seats[0]!.payout).toBe(2000);
+    expect(end.serverSeed).toBe('seed1');
+    expect(store.balance('a')).toBe(START + 1000); // paid once
+    expect(balances).toEqual([['a', START + 1000]]);
+    expect(notices).toEqual([]);
+  });
+
+  it('ignores a decision that belongs to an earlier turn', async () => {
+    // seat0 8, dealer 6 | seat0 8, hole 10 | split: hand0 gets 10, hand1 gets 9; dealer draws 10 → bust
+    const { table, until } = setup([8, 6, 8, 10, 10, 9, 10]);
+    await table.sit(A, 0);
+    await table.bet(A, 0, 1000);
+    await until((x) => x.turn?.seat === 0 && x.deadline !== null);
+    await table.action('a', 0, 'split');
+    const first = await until((x) => x.turn?.hand === 0 && x.deadline !== null);
+    const second = await until((x) => x.turn?.hand === 1 && x.deadline !== null);
+    await expect(table.action('a', 0, 'hit', first.deadline)).rejects.toThrow('Teď nejsi na tahu');
+    expect(second.seats[0]!.hands[1]!.cards).toHaveLength(2);
+    await table.action('a', 0, 'stand', second.deadline);
+    await until((x) => x.phase === 'settled');
+  });
+
+  it('takes one decision per turn, even when two arrive together', async () => {
+    const { table, v, until } = setup([2, 6, 2, 10, 2, 2, 2]);
+    await table.sit(A, 0);
+    await table.bet(A, 0, 1000);
+    const turn = await until((x) => x.turn?.seat === 0 && x.deadline !== null);
+    const two = [table.action('a', 0, 'hit', turn.deadline), table.action('a', 0, 'hit', turn.deadline)];
+    expect((await Promise.allSettled(two)).map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    expect(v().seats[0]!.hands[0]!.cards).toHaveLength(3);
+  });
+
+  it('shows a player who came back as present in the very first snapshot', async () => {
+    const { table } = setup();
+    await table.sit(A, 0);
+    table.part('a', 'sock-a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(table.view().seats[0]!.away).toBe(true);
+    table.join('a', 'sock-a2');
+    expect(table.view().seats[0]!.away).toBe(false); // the answer to bjt:join is taken right here
+  });
+
+  it('frees seats taken without ever opening the table', async () => {
+    const { table, v } = setup();
+    const D: PublicUser = { id: 'd', name: 'Dana', avatar: null };
+    await table.sit(D, 0);
+    await table.sit(D, 1);
+    expect(v().seats[0]!.away).toBe(true);
+    await vi.advanceTimersByTimeAsync(BJT_TIMING.awayMs + 100);
+    expect(v().seats.map((s) => s.user)).toEqual([null, null, null]);
   });
 });

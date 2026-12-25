@@ -461,8 +461,11 @@ function needsAction(h: PkHand, p: PkPlayer): boolean {
 function roundOver(h: PkHand): boolean {
   if (h.players.filter(live).length <= 1) return true;
   const actors = h.players.filter(canAct);
-  // Alone against all-ins with nothing to call: nothing left to bet against.
-  if (actors.length <= 1 && actors.every((p) => p.street >= h.currentBet)) return true;
+  // Alone against all-ins with nothing to call: nothing left to bet against. What counts is what the others
+  // really put in – a big blind that is all-in for less does not have to be called up to the full blind.
+  const [last] = actors;
+  if (!last) return true;
+  if (actors.length === 1 && h.players.every((p) => p === last || !live(p) || p.street <= last.street)) return true;
   return !h.players.some((p) => needsAction(h, p));
 }
 

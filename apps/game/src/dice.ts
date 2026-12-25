@@ -21,7 +21,9 @@ import {
   type DiceVerify,
 } from '@martinbet/shared';
 import { sql } from './db';
-import { UserError } from './wallet';
+import { UserError } from './errors';
+import { toId } from './ids';
+import { findWritten } from './retry';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const nextSeeds = new Map<string, { seed: string; hash: string }>();
@@ -67,6 +69,8 @@ export function bet(userId: string, p: { bet?: unknown; side?: unknown; target?:
 
 async function settle(userId: string, amount: number, side: DiceSide, target: number, clientSeed: string): Promise<DiceResponse> {
   const { seed, hash } = nextSeed(userId);
+  // Never used twice: when the answer gets lost the roll may be saved, and with it the seed is public.
+  nextSeeds.delete(userId);
   const roll = await diceRoll(seed, clientSeed);
   const multiplierX = diceMultiplierX(diceWinCount(target, side));
   const win = diceWins(roll, target, side);
@@ -86,10 +90,19 @@ async function settle(userId: string, amount: number, side: DiceSide, target: nu
       insert into public.ledger (user_id, delta, balance_after, reason, ref)
       select ${userId}, ${net}, u.balance, ${net > 0 ? 'payout' : 'bet'}, 'dice:' || d.id from u, d
     )
-    select d.id, u.balance from u, d`;
-  if (!row) throw new UserError('Nemáš dost Martinů.'); // the seed stays committed for the next roll
+    select d.id, u.balance from u, d`.catch((e) =>
+    findWritten(
+      e,
+      () => sql<{ id: number; balance: number }[]>`
+        select d.id, p.balance from public.dice_rolls d join public.profiles p on p.id = d.user_id
+        where d.user_id = ${userId} and d.server_seed = ${seed}`,
+    ),
+  );
+  if (!row) {
+    nextSeeds.set(userId, { seed, hash }); // unused, stays committed for the next roll
+    throw new UserError('Nemáš dost Martinů.');
+  }
 
-  nextSeeds.delete(userId);
   const result: DiceBet = { id: row.id, bet: amount, side, target, roll, win, multiplierX, payout, serverSeed: seed, seedHash: hash, clientSeed };
   return { bet: result, balance: row.balance, nextSeedHash: nextSeed(userId).hash };
 }
@@ -98,7 +111,7 @@ export async function verify(id: unknown): Promise<DiceVerify> {
   const [r] = await sql<{ id: number; username: string; bet: number; side: DiceSide; target: number; roll: number; multiplier_x10000: number; payout: number; server_seed: string; server_seed_hash: string; client_seed: string; created_at: Date }[]>`
     select d.id, p.username, d.bet, d.side, d.target, d.roll, d.multiplier_x10000, d.payout, d.server_seed, d.server_seed_hash, d.client_seed, d.created_at
     from public.dice_rolls d join public.profiles p on p.id = d.user_id
-    where d.id = ${Number(id) || 0}`;
+    where d.id = ${toId(id)}`;
   if (!r) throw new UserError('Hra neexistuje.');
   return {
     id: r.id,

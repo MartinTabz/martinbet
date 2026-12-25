@@ -30,13 +30,24 @@ export function minesMultiplier(mines: number, safe: number, tiles: number = MIN
   return m * (1 - MINES_EDGE);
 }
 
+/**
+ * Payout (in cents, rounded down) after `safe` gems. Counted in whole numbers: the float multiplier can come
+ * out as 1.1249999… instead of 1.125, and rounding that down would pay a cent less. `bet` is a whole number.
+ */
 export function minesPayout(bet: number, mines: number, safe: number, tiles: number = MINES_TILES): number {
-  return Math.min(MINES_MAX_PAYOUT, Math.floor(bet * minesMultiplier(mines, safe, tiles)));
+  if (safe <= 0) return Math.min(MINES_MAX_PAYOUT, bet);
+  let num = BigInt(bet) * BigInt(Math.round((1 - MINES_EDGE) * 100));
+  let den = BigInt(100);
+  for (let i = 0; i < safe; i++) {
+    num *= BigInt(tiles - i);
+    den *= BigInt(tiles - mines - i);
+  }
+  return Number(num / den < BigInt(MINES_MAX_PAYOUT) ? num / den : BigInt(MINES_MAX_PAYOUT));
 }
 
-/** "1,48×" – rounded down to two decimals, like the payout. */
+/** "1,48×" – rounded down to two decimals, like the payout (the tolerance only covers the float error). */
 export function formatMultiplier(m: number): string {
-  return `${(Math.floor(m * 100) / 100).toLocaleString('cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
+  return `${(Math.floor(m * 100 * (1 + 1e-13)) / 100).toLocaleString('cs-CZ', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
 }
 
 /** Deterministic mine positions (sorted tile indexes 0–24). */

@@ -20,8 +20,8 @@ import {
   type PlinkoResponse,
   type PlinkoRisk,
 } from '@martinbet/shared';
-import { getSocket, request } from '@/lib/game/socket';
-import { useGame } from '@/lib/game/store';
+import { request } from '@/lib/game/socket';
+import { holdMoney, setBalance, useGame } from '@/lib/game/store';
 import { play } from '@/lib/sound';
 import { Amount, Coin } from '@/components/ui/Coin';
 import { Board, slotStyle, type BoardHandle } from './Board';
@@ -32,7 +32,8 @@ const RISK_KEY = 'mb:plinko-risk';
 const ROWS_KEY = 'mb:plinko-rows';
 const AUTO_MAX = 1000;
 const AUTO_EVERY_MS = 120;
-const MAX_QUEUE = 6;
+/** Balls that wait while another one is being sent. */
+const MAX_QUEUE = 5;
 
 function load(key: string, fallback: string) {
   try {
@@ -52,6 +53,8 @@ interface Queued {
   bet: number;
   risk: PlinkoRisk;
   rows: number;
+  /** Gives the stake back to the shown balance. */
+  release: () => void;
 }
 
 interface Recent {
@@ -77,8 +80,9 @@ export function Plinko() {
   const board = useRef<BoardHandle>(null);
   const queue = useRef<Queued[]>([]);
   const sending = useRef(false);
-  /** Balance bookkeeping: the server's number minus bets still on the way and wins not yet landed. */
-  const money = useRef({ server: 0, inFlight: 0, unlanded: 0 });
+  /** Wins of the balls still in the air; they are added to the shown balance when the ball lands. */
+  const unlanded = useRef(new Set<() => void>());
+  const alive = useRef(true);
   const autoTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const autoLeftRef = useRef(0);
   const settings = useRef({ amount: null as number | null, risk, rows });
@@ -97,42 +101,21 @@ export function Plinko() {
   useEffect(() => save(RISK_KEY, risk), [risk]);
   useEffect(() => save(ROWS_KEY, String(rows)), [rows]);
 
-  const busy = () => money.current.inFlight > 0 || money.current.unlanded > 0 || queue.current.length > 0;
-  const sync = () => {
-    const m = money.current;
-    useGame.setState({ balance: m.server - m.inFlight - m.unlanded });
-  };
-
-  // A balance pushed by the server (roulette win, another tab) becomes the new base.
+  // Leaving the page mid-fall: show the real balance and send nothing more.
   useEffect(() => {
-    const s = getSocket();
-    const onBalance = (b: number) => {
-      if (!busy()) return;
-      money.current.server = b;
-      sync();
-    };
-    s.on('balance', onBalance);
+    alive.current = true;
+    const wins = unlanded.current;
     return () => {
-      s.off('balance', onBalance);
+      alive.current = false;
+      stopAuto();
+      for (const q of queue.current.splice(0)) q.release();
+      for (const release of wins) release();
+      wins.clear();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Leaving the page mid-fall: show the real balance.
-  useEffect(
-    () => () => {
-      stopAuto();
-      if (busy())
-        useGame.setState({
-          balance: money.current.server - money.current.inFlight,
-        });
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
   function landed(drop: PlinkoDrop) {
-    money.current.unlanded -= drop.payout;
-    sync();
     setFalling((n) => n - 1);
     const key = drop.id;
     setRecent((r) => [{ key, drop }, ...r].slice(0, 6));
@@ -149,8 +132,7 @@ export function Plinko() {
   async function pump() {
     if (sending.current) return;
     sending.current = true;
-    while (queue.current.length) {
-      const q = queue.current[0]!;
+    for (let q = queue.current.shift(); q; q = queue.current.shift()) {
       try {
         const res = await request<PlinkoResponse>('plinko:drop', {
           bet: q.bet,
@@ -158,21 +140,28 @@ export function Plinko() {
           rows: q.rows,
           clientSeed: randomClientSeed(),
         });
-        money.current.inFlight -= q.bet;
-        money.current.server = res.balance;
-        money.current.unlanded += res.drop.payout;
-        sync();
+        const win = alive.current ? holdMoney(res.drop.payout) : null;
+        q.release();
+        setBalance(res.balance);
+        if (!win) break;
+        unlanded.current.add(win);
         setLastId(res.drop.id);
-        board.current?.resolve(q.ball, res.drop.path, () => landed(res.drop));
+        board.current?.resolve(q.ball, res.drop.path, () => {
+          win();
+          unlanded.current.delete(win);
+          landed(res.drop);
+        });
       } catch (e) {
-        money.current.inFlight -= q.bet;
-        sync();
-        board.current?.cancel(q.ball);
-        setFalling((n) => n - 1);
+        // The balls behind it are not sent either: the player should see first what went wrong.
+        const dropped = [q, ...queue.current.splice(0)];
+        for (const d of dropped) {
+          d.release();
+          board.current?.cancel(d.ball);
+        }
+        setFalling((n) => n - dropped.length);
         stopAuto();
         pushToast({ kind: 'error', text: (e as Error).message });
       }
-      queue.current.shift();
     }
     sending.current = false;
   }
@@ -187,14 +176,8 @@ export function Plinko() {
       });
       return false;
     }
-    if (status !== 'online') return false;
+    if (useGame.getState().status !== 'online') return false; // the auto timer keeps an old `status`
     if (queue.current.length >= MAX_QUEUE) return true; // spamming faster than the server answers
-    if (!busy())
-      money.current = {
-        server: useGame.getState().balance,
-        inFlight: 0,
-        unlanded: 0,
-      };
     if (amount > useGame.getState().balance) {
       pushToast({
         kind: 'error',
@@ -205,10 +188,8 @@ export function Plinko() {
     const ball = board.current?.spawn();
     if (ball === undefined) return false;
     play('drop', { rate: 0.95 + Math.random() * 0.1 });
-    money.current.inFlight += amount;
-    sync();
     setFalling((n) => n + 1);
-    queue.current.push({ ball, bet: amount, risk, rows });
+    queue.current.push({ ball, bet: amount, risk, rows, release: holdMoney(amount) });
     void pump();
     return true;
   }
@@ -229,8 +210,8 @@ export function Plinko() {
       setAutoLeft(autoLeftRef.current);
       if (autoLeftRef.current <= 0) stopAuto();
     };
+    autoTimer.current = setInterval(step, AUTO_EVERY_MS); // first, so that the first step can already stop it
     step();
-    autoTimer.current = setInterval(step, AUTO_EVERY_MS);
   }
 
   const running = autoLeft !== null;
